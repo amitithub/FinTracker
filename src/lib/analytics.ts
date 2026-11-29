@@ -11,6 +11,7 @@ import {
   ExpenseCategory,
   MonthlyTrendPoint,
 } from '../types/expense';
+import { DEFAULT_CATEGORY_COLOR } from './categories';
 
 export function getTodayDateStr(now: Date = new Date()): string {
   const year = now.getFullYear();
@@ -128,7 +129,14 @@ export function computeMonthlyTrend(expenses: Expense[], monthKeys: string[]): M
   });
 }
 
-export function computeCategoryBreakdown(expenses: Expense[]): CategoryBreakdownItem[] {
+/**
+ * `resolveColor` lets callers supply colours for user-defined and renamed
+ * categories; without it only the built-in palette can be resolved.
+ */
+export function computeCategoryBreakdown(
+  expenses: Expense[],
+  resolveColor?: (category: string) => string,
+): CategoryBreakdownItem[] {
   const totals = new Map<ExpenseCategory, { total: number; count: number }>();
   let grandTotal = 0;
   for (const e of expenses) {
@@ -146,7 +154,8 @@ export function computeCategoryBreakdown(expenses: Expense[]): CategoryBreakdown
       total: Math.round(info.total * 100) / 100,
       count: info.count,
       percentage: grandTotal > 0 ? Math.round((info.total / grandTotal) * 1000) / 10 : 0,
-      color: CATEGORY_COLORS[category] || '#64748B',
+      color:
+        resolveColor?.(category) ?? CATEGORY_COLORS[category] ?? DEFAULT_CATEGORY_COLOR,
     }))
     .sort((a, b) => b.total - a.total);
 }

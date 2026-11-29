@@ -398,24 +398,65 @@ export function normalizeImportedDate(cell: SpreadsheetCell): string | null {
   return null;
 }
 
-export function normalizeImportedCategory(cell: SpreadsheetCell): ExpenseCategory {
+/**
+ * Maps a spreadsheet category cell onto a real category name.
+ *
+ * `knownCategories` is the user's actual category set (built-ins as renamed,
+ * plus custom additions). Without it a custom category in the file cannot be
+ * recognised and falls through to the keyword heuristic, which is how a
+ * "Personal Care" column silently became "Other".
+ *
+ * `renames` maps a built-in's original name to its current display name, so a
+ * file still using the old name (e.g. "Housing") lands on the renamed category
+ * ("Residence") instead of resurrecting an obsolete name.
+ */
+export function normalizeImportedCategory(
+  cell: SpreadsheetCell,
+  knownCategories?: readonly string[],
+  renames?: Record<string, string>,
+): ExpenseCategory {
   const raw = String(cell ?? '').trim();
   if (!raw) return 'Other';
 
+  if (knownCategories?.length) {
+    const match = knownCategories.find((c) => c.toLowerCase() === raw.toLowerCase());
+    if (match) return match;
+  }
+
+  if (renames) {
+    const builtIn = (CATEGORIES as readonly string[]).find(
+      (c) => c.toLowerCase() === raw.toLowerCase(),
+    );
+    const renamed = builtIn ? renames[builtIn] : undefined;
+    if (renamed && (!knownCategories?.length || knownCategories.includes(renamed))) {
+      return renamed;
+    }
+  }
+
+  // Every built-in name below is resolved through the rename map, so a renamed
+  // category is returned under the name the user actually uses.
+  const toCurrentName = (builtIn: string): ExpenseCategory => {
+    const renamed = renames?.[builtIn];
+    if (renamed && (!knownCategories?.length || knownCategories.includes(renamed))) {
+      return renamed;
+    }
+    return builtIn;
+  };
+
   const exact = CATEGORIES.find((c) => c.toLowerCase() === raw.toLowerCase());
-  if (exact) return exact;
+  if (exact) return toCurrentName(exact);
 
   const lower = raw.toLowerCase();
-  if (/(house|rent|mortgage|apartment|repair|maintenance)/.test(lower)) return 'Housing';
-  if (/(food|dining|restaurant|coffee|cafe|grocer|lunch|dinner|breakfast)/.test(lower)) return 'Food & Dining';
-  if (/(transport|uber|ola|lyft|taxi|cab|fuel|petrol|diesel|metro|train|bus|parking)/.test(lower)) return 'Transport';
-  if (/(utilit|electric|water|internet|wifi|fiber|phone|mobile|gas|broadband)/.test(lower)) return 'Utilities';
-  if (/(health|medical|doctor|pharmacy|hospital|dental|clinic)/.test(lower)) return 'Healthcare';
-  if (/(shop|amazon|flipkart|clothing|apparel|store|mall|electronics)/.test(lower)) return 'Shopping';
-  if (/(entertain|movie|cinema|concert|game|music|sport|hobby)/.test(lower)) return 'Entertainment';
-  if (/(travel|flight|airline|hotel|airbnb|vacation|trip|visa)/.test(lower)) return 'Travel';
-  if (/(software|subscription|saas|cloud|netflix|spotify|icloud|hosting|ai)/.test(lower)) return 'Software & Subscriptions';
-  return 'Other';
+  if (/(house|rent|mortgage|apartment|repair|maintenance)/.test(lower)) return toCurrentName('Housing');
+  if (/(food|dining|restaurant|coffee|cafe|grocer|lunch|dinner|breakfast)/.test(lower)) return toCurrentName('Food & Dining');
+  if (/(transport|uber|ola|lyft|taxi|cab|fuel|petrol|diesel|metro|train|bus|parking)/.test(lower)) return toCurrentName('Transport');
+  if (/(utilit|electric|water|internet|wifi|fiber|phone|mobile|gas|broadband)/.test(lower)) return toCurrentName('Utilities');
+  if (/(health|medical|doctor|pharmacy|hospital|dental|clinic)/.test(lower)) return toCurrentName('Healthcare');
+  if (/(shop|amazon|flipkart|clothing|apparel|store|mall|electronics)/.test(lower)) return toCurrentName('Shopping');
+  if (/(entertain|movie|cinema|concert|game|music|sport|hobby)/.test(lower)) return toCurrentName('Entertainment');
+  if (/(travel|flight|airline|hotel|airbnb|vacation|trip|visa)/.test(lower)) return toCurrentName('Travel');
+  if (/(software|subscription|saas|cloud|netflix|spotify|icloud|hosting|ai)/.test(lower)) return toCurrentName('Software & Subscriptions');
+  return toCurrentName('Other');
 }
 
 function parseAmountAndCurrency(
@@ -475,6 +516,9 @@ export function buildExpenseImportPreview(opts: {
   rates: Record<CurrencyCode, number>;
   existingExpenses: Expense[];
   convertNegativeToPositive?: boolean;
+  /** The user's category set, so custom and renamed categories import as themselves. */
+  knownCategories?: readonly string[];
+  categoryRenames?: Record<string, string>;
 }): ImportParsePreview {
   const {
     rows,
@@ -484,6 +528,8 @@ export function buildExpenseImportPreview(opts: {
     rates,
     existingExpenses,
     convertNegativeToPositive = false,
+    knownCategories,
+    categoryRenames,
   } = opts;
 
   if (rows.length <= 1) {
@@ -573,19 +619,22 @@ export function buildExpenseImportPreview(opts: {
         ? parsedExplicitRate
         : computedRate;
 
-    const category = normalizeImportedCategory(rawCategory);
+    const category = normalizeImportedCategory(rawCategory, knownCategories, categoryRenames);
     const title = stripFormulaShield(String(rawTitle ?? ''));
     const notes = stripFormulaShield(String(rawNotes ?? ''));
 
-    const checked = validateExpenseInput({
-      title,
-      amount,
-      currency,
-      exchangeRate,
-      category,
-      date: normalizedDate,
-      notes,
-    });
+    const checked = validateExpenseInput(
+      {
+        title,
+        amount,
+        currency,
+        exchangeRate,
+        category,
+        date: normalizedDate,
+        notes,
+      },
+      knownCategories,
+    );
 
     if (!checked.valid || !checked.sanitized) {
       const firstErr = Object.values(checked.errors)[0] || 'Invalid expense fields.';

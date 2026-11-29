@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  type ActionCodeSettings,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -10,6 +11,7 @@ import {
   updateProfile,
   User,
 } from 'firebase/auth';
+
 import { FirebaseError } from 'firebase/app';
 import {
   auth,
@@ -36,6 +38,19 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/**
+ * Build ActionCodeSettings at call time so the continue URL always reflects the
+ * real page origin. Firebase rejects continue URIs that are not allowlisted
+ * authorized domains, so we also guard against non-http(s) origins.
+ */
+function buildEmailActionSettings(): ActionCodeSettings | undefined {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  if (!/^https?:\/\//.test(origin)) {
+    return undefined;
+  }
+  return { url: origin, handleCodeInApp: true };
+}
 
 export function formatFirebaseAuthError(error: unknown): string {
   if (error instanceof FirebaseError) {
@@ -71,7 +86,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(() => Boolean(auth && isFirebaseConfigured));
   const [authError, setAuthError] = useState<string | null>(() => firebaseInitError ?? null);
-  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(() =>
+    typeof window !== 'undefined' && localStorage.getItem('fintrack-demo-mode') === 'true',
+  );
 
   useEffect(() => {
     if (!auth || !isFirebaseConfigured) {
@@ -121,8 +138,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const enterDemoMode = () => setIsDemoMode(true);
-  const exitDemoMode = () => setIsDemoMode(false);
+  const enterDemoMode = () => {
+    setIsDemoMode(true);
+    localStorage.setItem('fintrack-demo-mode', 'true');
+  };
+  const exitDemoMode = () => {
+    setIsDemoMode(false);
+    localStorage.setItem('fintrack-demo-mode', 'false');
+  };
 
   const requireAuth = () => {
     if (!auth) {
@@ -142,6 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await signInWithPopup(activeAuth, googleProvider);
       setIsDemoMode(false);
+      localStorage.setItem('fintrack-demo-mode', 'false');
     } catch (err) {
       throw new Error(formatFirebaseAuthError(err));
     }
@@ -152,6 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const activeAuth = requireAuth();
       await signInWithEmailAndPassword(activeAuth, email.trim(), password);
       setIsDemoMode(false);
+      localStorage.setItem('fintrack-demo-mode', 'false');
     } catch (err) {
       throw new Error(formatFirebaseAuthError(err));
     }
@@ -164,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (displayName.trim()) {
         await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 60) });
       }
-      await sendEmailVerification(cred.user);
+      await sendEmailVerification(cred.user, buildEmailActionSettings());
       setUser({ ...cred.user } as User);
       setIsDemoMode(false);
     } catch (err) {
@@ -176,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const activeAuth = requireAuth();
     if (!activeAuth.currentUser) throw new Error('No signed-in user.');
     try {
-      await sendEmailVerification(activeAuth.currentUser);
+      await sendEmailVerification(activeAuth.currentUser, buildEmailActionSettings());
     } catch (err) {
       throw new Error(formatFirebaseAuthError(err));
     }
@@ -201,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     setIsDemoMode(false);
+    localStorage.setItem('fintrack-demo-mode', 'false');
     if (auth?.currentUser) {
       await firebaseSignOut(auth);
     }

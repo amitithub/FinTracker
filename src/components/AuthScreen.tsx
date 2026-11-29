@@ -469,7 +469,7 @@ export function AuthScreen() {
                 onClick={enterDemoMode}
                 className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
               >
-                Explore 6-Month Sample Ledger (Local Preview)
+                Try Locally (Preview Mode)
               </button>
             </div>
           </motion.div>

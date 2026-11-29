@@ -23,7 +23,7 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 - **CSV & Excel Expense Import**: Upload `.csv`, `.xlsx`, or bank SpreadsheetML `.xls` files with automatic header detection, interactive column mapping, currency normalization, duplicate detection, invalid row reporting, and atomic batch saving.
 - **Advanced Filtering, Backups & Exports**: Filter reports via dropdowns for category, date/period (quick ranges, specific month, exact calendar date, or custom range), description search, currency, amount bounds, and sort order. Export RFC-4180 CSVs (formula-injection safe), print-ready PDFs, or take and restore full JSON ledger backups.
 - **Automated GitHub Checkpoints & 1-Click Rollback**: Every publish creates a verified source & `dist` archive backup, an annotated Git checkpoint tag (`checkpoint-...`), a GitHub Release snapshot, and a `gh-pages-backup` branch—recoverable via GitHub Actions (`Restore FinTrack Checkpoint`) or `npm run checkpoint`.
-- **AI Agent Blueprint (`AI_AGENT_BUILD_GUIDE.md`)**: Complete, copy-ready architectural specification and prompt enabling any AI coding agent to recreate FinTrack from scratch.
+- **AI Agent Blueprint (`docs/01-architecture-blueprint.md`)**: Complete, copy-ready architectural specification and prompt enabling any AI coding agent to recreate FinTrack from scratch.
 - **Light & Dark Modes**: Accessible high-contrast fintech design with frosted-glass surfaces, translucent architectural backdrop, and synchronized light/dark/system persistence.
 - **Email & Google Authentication + Sample Preview**: Sign up/sign in with verified Email & Password (including password reset) or Google Sign-In, or explore offline via the 6-month Sample Ledger.
 
@@ -44,9 +44,14 @@ FiinTrack/
 │   │   ├── setup.ts                  # Vitest & jsdom setup
 │   │   ├── analytics.test.ts         # Monthly totals, MoM, trends, budgets, filters & sample data
 │   │   ├── app.ui.test.tsx           # End-to-end UI, theme toggle, navigation & full CRUD tests
+│   │   ├── cloudCache.test.ts        # Owner/backend-scoped cloud cache: isolation & type guards
+│   │   ├── categories.test.ts        # Category resolution, rename cascade & duplicate-name rules
 │   │   ├── currency.test.ts          # FX conversion, INR/JPY formatting & offline API fallback
 │   │   ├── export.test.ts            # RFC-4180 CSV formatting, JSON backup & restore tests
+│   │   ├── expenseSavingStuck.test.tsx # Editing cannot hang on a never-settling cloud write
 │   │   ├── importExpenses.test.ts    # CSV/Excel parsing, column mapping, dates & duplicate checks
+│   │   ├── rules.test.ts             # Firestore rules vs. the emulator (run via test:rules)
+│   │   ├── savePreferencesOffline.test.ts # Preference saves must not read before writing
 │   │   ├── security.pentest.test.tsx # Security, formula-injection, rules & fallback pentests
 │   │   └── validation.test.ts        # Input sanitization, calendar dates & auth validation
 │   ├── assets/
@@ -74,11 +79,13 @@ FiinTrack/
 │   │   └── ThemeContext.tsx          # Light / Dark / System theme state & persistence
 │   ├── lib/
 │   │   ├── analytics.ts              # Pure financial calculations & report filtering
+│   │   ├── categories.ts             # Single source of truth for the user-extensible category list
 │   │   ├── currency.ts               # Multi-currency FX conversion & Frankfurter ECB client
 │   │   ├── demoData.ts               # 6-month INR sample dataset generator
 │   │   ├── export.ts                 # Safe CSV builder, JSON backup & restore validation
 │   │   ├── firebase.ts               # Firebase App, Auth & Firestore initialization
 │   │   ├── importExpenses.ts         # RFC-4180 CSV & Excel (.xlsx) parser, mapper & duplicate check
+│   │   ├── localStorageData.ts       # Demo-mode persistence & owner-scoped cloud cache
 │   │   └── validation.ts             # Strict payload validation & text sanitization
 │   ├── services/
 │   │   └── firestoreService.ts       # Owner-scoped Firestore queries, writes & atomic batches
@@ -88,21 +95,30 @@ FiinTrack/
 │   ├── index.css                     # Tailwind CSS v4 config, dark variant & print styles
 │   └── main.tsx                      # React entry point
 ├── .env.example                      # Sample environment variable placeholders (no secrets)
+├── .firebaserc                       # Default Firebase project for rule deploys
 ├── .gitignore
-├── AI_AGENT_BUILD_GUIDE.md           # Turnkey specification & prompt for AI agents to rebuild app
+├── docs/
+│   ├── README.md                     # Documentation index — start here
+│   ├── 01-architecture-blueprint.md  # Turnkey specification for AI agents to rebuild the app
+│   ├── 02-security-spec.md           # Security invariants & Dirty Dozen rule audit cases
+│   ├── 03-implementation-plan.md     # Original phased implementation plan
+│   └── 04-fix-log-2026-11-30.md      # Root causes of recent fixes; verified vs. open
 ├── eslint.config.js                  # ESLint flat config for Firestore security rules
 ├── firebase-applet-config.json       # Local Firebase config (gitignored; CI uses VITE_FIREBASE_* Secrets)
 ├── firebase-blueprint.json           # Firestore schema blueprint
+├── firebase.json                     # Firebase CLI config (Firestore + emulator ports)
 ├── firestore.rules                   # Zero-trust owner-scoped Firestore security rules
 ├── index.html                        # HTML entry with zero-flash theme script
 ├── LICENSE                           # MIT License
 ├── metadata.json                     # App metadata
 ├── package.json
 ├── README.md
-├── security_spec.md                  # Security invariants & Dirty Dozen rule audit cases
+├── scripts/
+│   └── emulators.mjs                 # Starts the Firestore emulator, locating a JDK itself
 ├── tsconfig.json
 ├── vite.config.ts                    # Vite config (`base: './'` for GitHub Pages subpaths)
-└── vitest.config.ts
+├── vitest.config.ts
+└── vitest.rules.config.ts            # Separate config for emulator-backed rules tests
 ```
 
 ---

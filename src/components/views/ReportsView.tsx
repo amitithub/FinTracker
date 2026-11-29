@@ -24,7 +24,8 @@ import {
 } from '../../lib/analytics';
 import { formatCurrency } from '../../lib/currency';
 import { downloadCsv, downloadExpensesPdf, generateExpensesCsv } from '../../lib/export';
-import { CATEGORIES, CURRENCIES, CurrencyCode, Expense, ExpenseCategory } from '../../types/expense';
+import { DEFAULT_CATEGORY_COLOR, resolveCategoryColor } from '../../lib/categories';
+import { CURRENCIES, CurrencyCode, Expense, ExpenseCategory } from '../../types/expense';
 import { CategoryDonutChart } from '../charts/CategoryDonutChart';
 import { DailySpendLineChart } from '../charts/DailySpendLineChart';
 
@@ -57,7 +58,22 @@ export function ReportsView({
   onEditExpense,
   onOpenImport,
 }: ReportsViewProps) {
-  const { expenses, preferences, removeExpense, downloadBackup, pushToast } = useLedger();
+  const { expenses, preferences, removeExpense, downloadBackup, pushToast, categoryOptions } =
+    useLedger();
+
+  // Filtering must reach any category present in the data, including ones the
+  // user has since removed, so historical reports stay reachable.
+  const reportCategoryOptions = [
+    ...categoryOptions,
+    ...Array.from(new Set(expenses.map((e) => e.category)))
+      .filter((name) => !categoryOptions.some((c) => c.name === name))
+      .map((name) => ({
+        name,
+        color: DEFAULT_CATEGORY_COLOR,
+        builtIn: false,
+        originalName: null,
+      })),
+  ];
 
   const [range, setRange] = useState<ReportRange>('all');
   const [specificMonth, setSpecificMonth] = useState<string>('');
@@ -175,7 +191,10 @@ export function ReportsView({
     [filtered],
   );
 
-  const categoryBreakdown = useMemo(() => computeCategoryBreakdown(filtered), [filtered]);
+  const categoryBreakdown = useMemo(
+    () => computeCategoryBreakdown(filtered, (c) => resolveCategoryColor(c, preferences)),
+    [filtered, preferences],
+  );
   const topCategory = categoryBreakdown[0] || null;
 
   const lineSeries = useMemo(() => computeFilteredLineSeries(filtered), [filtered]);
@@ -357,9 +376,9 @@ export function ReportsView({
               className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
             >
               <option value="All">All Categories</option>
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
+              {reportCategoryOptions.map((cat) => (
+                <option key={cat.name} value={cat.name}>
+                  {cat.name}
                 </option>
               ))}
             </select>

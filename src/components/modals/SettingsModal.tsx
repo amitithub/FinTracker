@@ -1,8 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Database, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
+import {
+  Database,
+  Download,
+  FileSpreadsheet,
+  Pencil,
+  Plus,
+  Tags,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useLedger } from '../../contexts/LedgerContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { MAX_CATEGORY_NAME_LENGTH, ResolvedCategory } from '../../lib/categories';
 import {
   CURRENCIES,
   CURRENCY_META,
@@ -25,6 +36,10 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
     preferences,
     rateSource,
     updatePreferences,
+    addCategory,
+    renameCategory,
+    removeCategory,
+    categoryOptions,
     loadSampleHistory,
     downloadBackup,
     restoreBackup,
@@ -42,12 +57,92 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
   const [seeding, setSeeding] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
+  // Category management: a single editor is shared by "add" and "rename", so
+  // only one `Category Name` input is ever mounted at a time.
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<ResolvedCategory | null>(null);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [categoryName, setCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [categoryBusy, setCategoryBusy] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setBaseCurrency(preferences.baseCurrency);
     setMonthlyBudgetLimit(String(preferences.monthlyBudgetLimit));
     setThemePreference(activeThemePreference);
   }, [open, preferences, activeThemePreference]);
+
+  // Reset the category panel only when the modal opens. Keying this off
+  // `preferences` too would slam the panel shut the moment a category is
+  // added or renamed, hiding the change the user just made.
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      setCategoriesOpen(false);
+      setAddingCategory(false);
+      setEditingCategory(null);
+      setCategoryName('');
+      setCategoryError(null);
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
+  const openAddCategory = () => {
+    setEditingCategory(null);
+    setAddingCategory(true);
+    setCategoryName('');
+    setCategoryError(null);
+  };
+
+  const openEditCategory = (category: ResolvedCategory) => {
+    setAddingCategory(false);
+    setEditingCategory(category);
+    setCategoryName(category.name);
+    setCategoryError(null);
+  };
+
+  const closeCategoryEditor = () => {
+    setAddingCategory(false);
+    setEditingCategory(null);
+    setCategoryName('');
+    setCategoryError(null);
+  };
+
+  const handleSaveCategory = async () => {
+    if (!addingCategory && !editingCategory) return;
+    setCategoryBusy(true);
+    setCategoryError(null);
+    try {
+      if (addingCategory) {
+        await addCategory(categoryName);
+      } else if (editingCategory) {
+        await renameCategory(
+          editingCategory.originalName,
+          editingCategory.name,
+          categoryName,
+        );
+      }
+      closeCategoryEditor();
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not save the category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const handleRemoveCategory = async (category: ResolvedCategory) => {
+    setCategoryBusy(true);
+    setCategoryError(null);
+    try {
+      await removeCategory(category.name);
+      if (editingCategory?.name === category.name) closeCategoryEditor();
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not remove the category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,6 +304,136 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
                 </div>
               </div>
 
+              {/* Categories */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Categories
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoriesOpen((v) => !v);
+                      closeCategoryEditor();
+                    }}
+                    aria-expanded={categoriesOpen}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Tags className="w-3.5 h-3.5" />
+                    Manage Categories
+                  </button>
+                </div>
+
+                {categoriesOpen && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
+                    {addingCategory || editingCategory ? (
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor="cat-name"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                          >
+                            Category Name
+                          </label>
+                          <input
+                            id="cat-name"
+                            type="text"
+                            value={categoryName}
+                            maxLength={MAX_CATEGORY_NAME_LENGTH}
+                            onChange={(e) => {
+                              setCategoryName(e.target.value);
+                              setCategoryError(null);
+                            }}
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                          />
+                          {categoryError && (
+                            <p className="text-xs text-rose-600 dark:text-rose-400 mt-1.5">
+                              {categoryError}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            disabled={categoryBusy}
+                            onClick={handleSaveCategory}
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors disabled:opacity-60"
+                          >
+                            {categoryBusy ? 'Saving...' : 'Save Category'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={closeCategoryEditor}
+                            className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openAddCategory}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Category
+                        </button>
+
+                        {categoryError && (
+                          <p className="text-xs text-rose-600 dark:text-rose-400">{categoryError}</p>
+                        )}
+
+                        <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                          {categoryOptions.map((cat) => (
+                            <li
+                              key={`${cat.originalName ?? 'custom'}-${cat.name}`}
+                              className="flex items-center justify-between gap-2 py-2"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                  style={{ backgroundColor: cat.color }}
+                                />
+                                <span className="text-sm text-slate-800 dark:text-slate-100 truncate">
+                                  {cat.name}
+                                </span>
+                              </span>
+                              <span className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${cat.name}`}
+                                  onClick={() => openEditCategory(cat)}
+                                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                {!cat.builtIn && (
+                                  <button
+                                    type="button"
+                                    disabled={categoryBusy}
+                                    aria-label={`Remove ${cat.name}`}
+                                    onClick={() => handleRemoveCategory(cat)}
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 disabled:opacity-60"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Renaming moves existing expenses, budgets and bills to the new name.
+                          Built-in categories can be renamed but not removed.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Data Backup & Restore */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -269,7 +494,7 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
                   <Database className="w-4 h-4" />
-                  {seeding ? 'Loading sample months...' : 'Load 6-Month Sample Expense History'}
+                  {seeding ? 'Loading sample months...' : 'Load Sample Data (Persisted Locally)'}
                 </button>
               </div>
 

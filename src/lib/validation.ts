@@ -37,6 +37,20 @@ export function isValidCategory(value: string): value is ExpenseCategory {
   return (CATEGORIES as readonly string[]).includes(value);
 }
 
+/**
+ * Category guard for user-extensible categories. Without an explicit allow-list
+ * only the built-in set passes; callers that know the user's category set pass
+ * one so custom and renamed categories validate too.
+ */
+export function isAllowedCategory(
+  value: string,
+  allowedCategories?: readonly string[],
+): value is ExpenseCategory {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  if (!allowedCategories) return isValidCategory(value);
+  return allowedCategories.includes(value);
+}
+
 export function isValidCadence(value: string): value is BillCadence {
   return (CADENCES as readonly string[]).includes(value);
 }
@@ -76,7 +90,10 @@ export interface SanitizedExpenseInput {
   recurringId?: string;
 }
 
-export function validateExpenseInput(input: ExpenseDraftInput): ValidationResult<SanitizedExpenseInput> {
+export function validateExpenseInput(
+  input: ExpenseDraftInput,
+  allowedCategories?: readonly string[],
+): ValidationResult<SanitizedExpenseInput> {
   const errors: Record<string, string> = {};
   const title = sanitizeText(input.title || '', MAX_TITLE_LENGTH);
   const notes = sanitizeText(input.notes || '', MAX_NOTES_LENGTH);
@@ -95,7 +112,7 @@ export function validateExpenseInput(input: ExpenseDraftInput): ValidationResult
   if (!Number.isFinite(exchangeRate) || exchangeRate <= 0 || exchangeRate > MAX_EXCHANGE_RATE) {
     errors.exchangeRate = 'Exchange rate must be greater than 0.';
   }
-  if (!isValidCategory(input.category)) {
+  if (!isAllowedCategory(input.category, allowedCategories)) {
     errors.category = 'Select a valid category.';
   }
   if (!isValidCalendarDate(input.date)) {
@@ -155,7 +172,10 @@ export interface SanitizedBudgetInput {
   alertThresholdPercent: number;
 }
 
-export function validateBudgetInput(input: BudgetDraftInput): ValidationResult<SanitizedBudgetInput> {
+export function validateBudgetInput(
+  input: BudgetDraftInput,
+  allowedCategories?: readonly string[],
+): ValidationResult<SanitizedBudgetInput> {
   const errors: Record<string, string> = {};
   const monthlyLimit = typeof input.monthlyLimit === 'string' ? Number(input.monthlyLimit) : input.monthlyLimit;
   const threshold =
@@ -165,7 +185,7 @@ export function validateBudgetInput(input: BudgetDraftInput): ValidationResult<S
         ? Number(input.alertThresholdPercent)
         : input.alertThresholdPercent;
 
-  if (!isValidCategory(input.category)) {
+  if (!isAllowedCategory(input.category, allowedCategories)) {
     errors.category = 'Select a valid category.';
   }
   if (!Number.isFinite(monthlyLimit) || monthlyLimit <= 0 || monthlyLimit > MAX_AMOUNT) {
@@ -212,7 +232,10 @@ export interface SanitizedRecurringInput {
   lastPaidDate: string;
 }
 
-export function validateRecurringInput(input: RecurringDraftInput): ValidationResult<SanitizedRecurringInput> {
+export function validateRecurringInput(
+  input: RecurringDraftInput,
+  allowedCategories?: readonly string[],
+): ValidationResult<SanitizedRecurringInput> {
   const errors: Record<string, string> = {};
   const title = sanitizeText(input.title || '', MAX_TITLE_LENGTH);
   const amount = typeof input.amount === 'string' ? Number(input.amount) : input.amount;
@@ -226,7 +249,7 @@ export function validateRecurringInput(input: RecurringDraftInput): ValidationRe
   if (!isValidCurrency(input.currency)) {
     errors.currency = 'Select a supported currency.';
   }
-  if (!isValidCategory(input.category)) {
+  if (!isAllowedCategory(input.category, allowedCategories)) {
     errors.category = 'Select a valid category.';
   }
   if (!isValidCadence(input.cadence)) {

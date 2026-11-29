@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertOctagon,
@@ -26,6 +26,7 @@ import {
   getRecentMonthKeys,
   getTodayDateStr,
 } from '../../lib/analytics';
+import { resolveCategoryColor } from '../../lib/categories';
 import { formatCurrency } from '../../lib/currency';
 import { Expense, ExpenseCategory } from '../../types/expense';
 import { CategoryDonutChart } from '../charts/CategoryDonutChart';
@@ -62,36 +63,73 @@ export function OverviewView({
     pushToast,
   } = useLedger();
 
-  const summary = computeMonthlyTotals(expenses, activeMonthKey);
-  const comparison = computeMonthComparison(expenses, activeMonthKey);
-  const recentMonths = getRecentMonthKeys(activeMonthKey, 6);
-  const trendData = computeMonthlyTrend(expenses, recentMonths);
-  const dailySeries = computeDailySpendSeries(expenses, activeMonthKey);
-
-  const monthExpenses = expenses
-    .filter((e) => e.monthKey === activeMonthKey)
-    .sort((a, b) => b.date.localeCompare(a.date));
-
-  const categoryBreakdown = computeCategoryBreakdown(monthExpenses);
-  const budgetEval = computeBudgetEvaluations(
-    expenses,
-    budgets,
-    activeMonthKey,
-    preferences.monthlyBudgetLimit,
+  // Memoize expensive analytics so they only recompute when their inputs change,
+  // preventing full recomputation on every keystroke/state update.
+  const summary = useMemo(
+    () => computeMonthlyTotals(expenses, activeMonthKey),
+    [expenses, activeMonthKey],
+  );
+  const comparison = useMemo(
+    () => computeMonthComparison(expenses, activeMonthKey),
+    [expenses, activeMonthKey],
+  );
+  const recentMonths = useMemo(
+    () => getRecentMonthKeys(activeMonthKey, 6),
+    [activeMonthKey],
+  );
+  const trendData = useMemo(
+    () => computeMonthlyTrend(expenses, recentMonths),
+    [expenses, recentMonths],
+  );
+  const dailySeries = useMemo(
+    () => computeDailySpendSeries(expenses, activeMonthKey),
+    [expenses, activeMonthKey],
   );
 
-  const alerts = [
-    ...(budgetEval.overall && budgetEval.overall.status !== 'on_track'
-      ? [budgetEval.overall]
-      : []),
-    ...budgetEval.categories.filter((c) => c.status !== 'on_track'),
-  ];
+  const monthExpenses = useMemo(
+    () =>
+      expenses
+        .filter((e) => e.monthKey === activeMonthKey)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [expenses, activeMonthKey],
+  );
+
+  const categoryBreakdown = useMemo(
+    () => computeCategoryBreakdown(monthExpenses, (c) => resolveCategoryColor(c, preferences)),
+    [monthExpenses, preferences],
+  );
+  const budgetEval = useMemo(
+    () =>
+      computeBudgetEvaluations(
+        expenses,
+        budgets,
+        activeMonthKey,
+        preferences.monthlyBudgetLimit,
+      ),
+    [expenses, budgets, activeMonthKey, preferences.monthlyBudgetLimit],
+  );
+
+  const alerts = useMemo(
+    () => [
+      ...(budgetEval.overall && budgetEval.overall.status !== 'on_track'
+        ? [budgetEval.overall]
+        : []),
+      ...budgetEval.categories.filter((c) => c.status !== 'on_track'),
+    ],
+    [budgetEval],
+  );
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const today = getTodayDateStr();
-  const dueBills = recurringBills.filter((b) => b.nextDueDate <= `${activeMonthKey}-31`);
-  const overdueBills = recurringBills.filter((b) => b.nextDueDate < today);
+  const today = useMemo(() => getTodayDateStr(), []);
+  const dueBills = useMemo(
+    () => recurringBills.filter((b) => b.nextDueDate <= `${activeMonthKey}-31`),
+    [recurringBills, activeMonthKey],
+  );
+  const overdueBills = useMemo(
+    () => recurringBills.filter((b) => b.nextDueDate < today),
+    [recurringBills, today],
+  );
 
   const handleDelete = async (exp: Expense) => {
     try {
@@ -102,7 +140,12 @@ export function OverviewView({
     }
   };
 
-  if (syncing) {
+  // Only block on the skeleton when there is genuinely nothing to show. Gating
+  // the whole page on `syncing` meant that if a subscription never settled — an
+  // unreachable backend, or a project with no Firestore database — Overview sat
+  // on skeletons indefinitely. Cached (or empty) data is more useful than an
+  // unbounded spinner, and a late snapshot still replaces it.
+  if (syncing && expenses.length === 0) {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -124,16 +167,15 @@ export function OverviewView({
   if (expenses.length === 0) {
     return (
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
+        initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 sm:p-12 text-center max-w-2xl mx-auto my-6"
       >
         <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Your cloud ledger is ready
+          No data available
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-md mx-auto leading-relaxed">
-          Log your first expense to start tracking monthly spending trends, or load 6 months of
-          sample history to explore interactive reports right away.
+          Your ledger is empty. You can log your first expense, or load sample data to explore the app.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
           <button
@@ -150,7 +192,7 @@ export function OverviewView({
             className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
           >
             <Database className="w-4 h-4" />
-            Load 6-Month Sample History
+            Load Sample Data (Saved Locally)
           </button>
         </div>
       </motion.div>
@@ -162,9 +204,9 @@ export function OverviewView({
       {/* 4-Card KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
+          transition={{ duration: 0.15 }}
           className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-5"
         >
           <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -193,9 +235,9 @@ export function OverviewView({
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, delay: 0.04 }}
+          transition={{ duration: 0.15 }}
           className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-5"
         >
           <div className="text-xs text-slate-500 dark:text-slate-400">Monthly Budget Remaining</div>
@@ -237,9 +279,9 @@ export function OverviewView({
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, delay: 0.08 }}
+          transition={{ duration: 0.15 }}
           className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-5"
         >
           <div className="text-xs text-slate-500 dark:text-slate-400">Daily Burn Average</div>
@@ -252,9 +294,9 @@ export function OverviewView({
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, delay: 0.12 }}
+          transition={{ duration: 0.15 }}
           className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-5"
         >
           <div className="text-xs text-slate-500 dark:text-slate-400">Recurring Bills</div>

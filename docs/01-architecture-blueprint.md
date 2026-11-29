@@ -86,7 +86,7 @@ Copy and paste the prompt below to build the app from scratch in an empty direct
 
 1. **Scaffold & Tooling**: Initialize Vite + React + TypeScript + Tailwind v4 (`vite.config.ts` with `base: './'`, `vitest.config.ts`, `eslint.config.js`, `tsconfig.json`, `package.json`).
 2. **Domain & Pure Logic**: Create `src/types/expense.ts`, `src/lib/validation.ts`, `src/lib/currency.ts`, `src/lib/analytics.ts`, `src/lib/demoData.ts`, and `src/lib/export.ts`.
-3. **Security Blueprint & Rules**: Create `firebase-blueprint.json`, `firestore.rules`, and `security_spec.md`, then verify `npm run lint:rules`.
+3. **Security Blueprint & Rules**: Create `firebase-blueprint.json`, `firestore.rules`, and `docs/02-security-spec.md`, then verify `npm run lint:rules`.
 4. **Firebase & State Contexts**: Implement `src/lib/firebase.ts` (safe env/glob loading), `src/services/firestoreService.ts` (with structured `handleFirestoreError` & chunked backup restore), `ThemeContext.tsx`, `AuthContext.tsx` (with auth watchdog), and `LedgerContext.tsx`.
 5. **UI Components & Charts**: Build `ErrorBoundary.tsx`, `BackdropAtmosphere.tsx`, `AuthScreen.tsx`, `SpendingTrendChart.tsx`, `DailySpendLineChart.tsx`, `CategoryDonutChart.tsx`, `ExpenseModal.tsx`, `SettingsModal.tsx`, `OverviewView.tsx`, `ReportsView.tsx`, `BudgetsView.tsx`, `RecurringView.tsx`, and `App.tsx`.
 6. **Tests & CI/CD**: Add all Vitest unit, UI, and pentest suites, create `.github/workflows/deploy.yml`, and verify all checks:

@@ -8,9 +8,29 @@ import React, {
   useState,
 } from 'react';
 import { advanceRecurringDate, getTodayDateStr } from '../lib/analytics';
+import { backendKey, testFirestoreConnection } from '../lib/firebase';
 import { buildRatesForBase, convertCurrency, fetchLiveRates } from '../lib/currency';
 import { buildSampleDataset } from '../lib/demoData';
 import { downloadJson, generateBackupJson, parseAndValidateBackup } from '../lib/export';
+import {
+  appendBudgetToLocalStorage,
+  appendExpenseToLocalStorage,
+  appendRecurringBillToLocalStorage,
+  loadBudgetsFromLocalStorage,
+  loadCloudCache,
+  loadExpensesFromLocalStorage,
+  loadPreferencesFromLocalStorage,
+  loadRecurringBillsFromLocalStorage,
+  removeBudgetFromLocalStorage,
+  removeExpenseFromLocalStorage,
+  removeRecurringBillFromLocalStorage,
+  saveBudgetsToLocalStorage,
+  saveCloudCache,
+  saveExpensesToLocalStorage,
+  savePreferencesToLocalStorage,
+  saveRecurringBillsToLocalStorage,
+  updateExpenseInLocalStorage,
+} from '../lib/localStorageData';
 import {
   SanitizedBudgetInput,
   SanitizedExpenseInput,
@@ -24,6 +44,7 @@ import {
   deleteExpense as fsDeleteExpense,
   deleteRecurringBill as fsDeleteRecurring,
   markRecurringBillPaid as fsMarkRecurringPaid,
+  renameCategoryInCloud as fsRenameCategoryInCloud,
   restoreBackupToCloud,
   savePreferences as fsSavePreferences,
   seedSampleHistoryToCloud,
@@ -36,9 +57,20 @@ import {
   upsertBudget as fsUpsertBudget,
 } from '../services/firestoreService';
 import {
+  applyCategoryRename,
+  checkCategoryName,
+  nextCategoryColor,
+  resolveCategoryList,
+  resolveCategoryNames,
+  ResolvedCategory,
+} from '../lib/categories';
+import {
   CategoryBudget,
+  BuiltInCategory,
   CurrencyCode,
+  CustomCategory,
   Expense,
+  PreferenceUpdates,
   RecurringBill,
   ThemePreference,
   UserPreferences,
@@ -74,11 +106,17 @@ interface LedgerContextValue {
   editRecurringBill: (id: string, input: SanitizedRecurringInput) => Promise<void>;
   payRecurringBill: (bill: RecurringBill) => Promise<void>;
   removeRecurringBill: (id: string) => Promise<void>;
-  updatePreferences: (updates: {
-    baseCurrency: CurrencyCode;
-    monthlyBudgetLimit: number;
-    themePreference: ThemePreference;
-  }) => Promise<void>;
+  updatePreferences: (updates: PreferenceUpdates) => Promise<void>;
+  addCategory: (name: string) => Promise<void>;
+  renameCategory: (
+    original: BuiltInCategory | null,
+    currentName: string,
+    newName: string,
+  ) => Promise<void>;
+  removeCategory: (name: string) => Promise<void>;
+  /** Built-ins (renamed in place) followed by the user's custom categories. */
+  categoryOptions: ResolvedCategory[];
+  categoryNames: string[];
   toggleAppTheme: () => Promise<void>;
   loadSampleHistory: () => Promise<void>;
   downloadBackup: () => void;
@@ -99,7 +137,7 @@ const DEFAULT_PREFS: UserPreferences = {
 };
 
 export function LedgerProvider({ children }: { children: React.ReactNode }) {
-  const { user, isDemoMode } = useAuth();
+  const { user, isDemoMode, loading } = useAuth();
   const {
     preference: activeThemePref,
     resolvedTheme,
@@ -146,13 +184,24 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   // Synchronize either Demo state or Firestore real-time state
   useEffect(() => {
     if (isDemoMode) {
-      const sample = buildSampleDataset('demo-user');
-      setExpenses(sample.expenses);
-      setBudgets(sample.budgets);
-      setRecurringBills(sample.recurringBills);
-      setPreferences(sample.preferences);
+      const expenses = loadExpensesFromLocalStorage();
+      const budgets = loadBudgetsFromLocalStorage();
+      const recurringBills = loadRecurringBillsFromLocalStorage();
+      const preferences = loadPreferencesFromLocalStorage();
+
+      setExpenses(expenses);
+      setBudgets(budgets);
+      setRecurringBills(recurringBills);
+      setPreferences(preferences);
       setSyncing(false);
       setSyncError(null);
+      return;
+    }
+
+    // While Firebase is still restoring the session on page load, do not clear
+    // the in-memory ledger. On refresh `user` is briefly null, and wiping here
+    // is what made cloud data disappear after a reload.
+    if (loading) {
       return;
     }
 
@@ -170,6 +219,22 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     setSyncError(null);
     lastRemoteThemeRef.current = null;
 
+    // Probe the backend now that a real cloud session exists, rather than at
+    // module load where it fired on the auth screen and in demo mode too.
+    void testFirestoreConnection();
+
+    // Hydrate from the last-known-good cache before the first snapshot arrives.
+    // Without this, an unreachable backend leaves the ledger blank on refresh
+    // even though we hold a perfectly good local copy. Snapshots overwrite this
+    // the moment they land, so the cache never masks fresh server state.
+    const cached = loadCloudCache(user.uid, backendKey);
+    if (cached) {
+      setExpenses(cached.expenses);
+      setBudgets(cached.budgets);
+      setRecurringBills(cached.recurringBills);
+      if (cached.preferences) setPreferences(cached.preferences);
+    }
+
     const loadedStreams = new Set<string>();
     const markLoaded = (stream: string) => {
       loadedStreams.add(stream);
@@ -182,6 +247,14 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       setSyncError(err.message);
       setSyncing(false);
     };
+
+    // Watchdog: `syncing` was only cleared when all four listeners reported in,
+    // or when one reported an error. A channel that is stuck retrying (which is
+    // exactly what happens when the target database does not exist) neither
+    // succeeds nor errors, so the flag stayed true and every view gated on it
+    // showed skeletons indefinitely. Release the flag regardless, so the UI
+    // renders whatever state it has; real data still arrives via the snapshots.
+    const syncWatchdog = setTimeout(() => setSyncing(false), 8000);
 
     const unsubPrefs = subscribePreferences(
       user.uid,
@@ -228,29 +301,68 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
+      clearTimeout(syncWatchdog);
       unsubPrefs();
       unsubExpenses();
       unsubBudgets();
       unsubRecurring();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, user?.uid, user?.emailVerified, isDemoMode, setThemePreference]);
+  }, [loading, user, user?.uid, user?.emailVerified, isDemoMode, setThemePreference]);
+
+  // Mirror the cloud ledger into local storage so a refresh can hydrate even
+  // when the backend is unreachable.
+  //
+  // Guarded on `!syncing`: while a subscription is still loading, in-memory
+  // state may belong to the previous account (a sign-out leaves `user` null
+  // before the state is cleared), and writing then would file one user's data
+  // under another's key. Records are also filtered by ownerId as a second guard.
+  //
+  // Debounced: this serializes the whole ledger, and it depends on `expenses`,
+  // so an un-debounced effect would stringify every record again on every edit
+  // — a real cost once a ledger holds thousands of rows, and it runs on each
+  // sync tick as snapshots land.
+  useEffect(() => {
+    if (isDemoMode || !user || syncing) return;
+    const ownerId = user.uid;
+    const timer = setTimeout(() => {
+      saveCloudCache({
+        scope: { ownerId, backendKey },
+        expenses: expenses.filter((e) => e.ownerId === ownerId),
+        budgets: budgets.filter((b) => b.ownerId === ownerId),
+        recurringBills: recurringBills.filter((r) => r.ownerId === ownerId),
+        preferences,
+        savedAt: new Date().toISOString(),
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [isDemoMode, user, syncing, expenses, budgets, recurringBills, preferences]);
 
   const addExpense = useCallback(
     async (input: SanitizedExpenseInput) => {
+      const next: Expense = {
+        id: `exp_${Date.now()}`,
+        ownerId: user ? user.uid : 'demo-user',
+        ...input,
+      };
       if (isDemoMode) {
-        const next: Expense = {
-          id: `demo_exp_${Date.now()}`,
-          ownerId: 'demo-user',
-          ...input,
-        };
         setExpenses((prev) => [next, ...prev]);
+        appendExpenseToLocalStorage(next);
         pushToast('success', `Logged "${input.title}" in preview mode.`);
         return;
       }
       if (!user) return;
-      await fsCreateExpense(user.uid, input);
-      pushToast('success', `Saved "${input.title}" to cloud ledger.`);
+      setExpenses((prev) => [next, ...prev]);
+      try {
+        await fsCreateExpense(user.uid, input);
+        pushToast('success', `Saved "${input.title}" to cloud ledger.`);
+      } catch (err) {
+        setExpenses((prev) => prev.filter((e) => e.id !== next.id));
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to save expense. Please try again.',
+        );
+      }
     },
     [isDemoMode, user, pushToast],
   );
@@ -266,14 +378,31 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
           ...input,
         }));
         setExpenses((prev) => [...created, ...prev]);
+        saveExpensesToLocalStorage([...created, ...loadExpensesFromLocalStorage()]);
         pushToast('success', `Imported ${items.length} expenses in preview mode.`);
         return items.length;
       }
       if (!user) {
         throw new Error('Sign in or enter preview mode to import expenses.');
       }
-      await fsBatchCreateExpenses(user.uid, items);
-      pushToast('success', `Imported ${items.length} expenses to cloud ledger.`);
+      const imported: Expense[] = items.map((input, idx) => ({
+        id: `exp_imp_${Date.now()}_${idx}`,
+        ownerId: user.uid,
+        ...input,
+      }));
+      setExpenses((prev) => [...imported, ...prev]);
+      try {
+        await fsBatchCreateExpenses(user.uid, items);
+        pushToast('success', `Imported ${items.length} expenses to cloud ledger.`);
+      } catch (err) {
+        setExpenses((prev) =>
+          prev.filter((e) => !imported.some((i) => i.id === e.id)),
+        );
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to import expenses. Please try again.',
+        );
+      }
       return items.length;
     },
     [isDemoMode, user, pushToast],
@@ -283,28 +412,55 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     async (id: string, input: SanitizedExpenseInput) => {
       if (isDemoMode) {
         setExpenses((prev) => prev.map((e) => (e.id === id ? { ...e, ...input } : e)));
+        updateExpenseInLocalStorage(id, input);
         pushToast('success', `Updated "${input.title}".`);
         return;
       }
       if (!user) return;
-      await fsUpdateExpense(user.uid, id, input);
-      pushToast('success', `Updated "${input.title}".`);
+      const before = expenses.find((e) => e.id === id);
+      setExpenses((prev) => prev.map((e) => (e.id === id ? { ...e, ...input } : e)));
+      try {
+        await fsUpdateExpense(user.uid, id, input);
+        pushToast('success', `Updated "${input.title}".`);
+      } catch (err) {
+        // Roll back to the pre-edit record. This previously re-applied `input`,
+        // i.e. it re-applied the change that had just failed, leaving the UI
+        // showing values the backend had rejected.
+        if (before) {
+          setExpenses((prev) => prev.map((e) => (e.id === id ? before : e)));
+        }
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to update expense. Please try again.',
+        );
+      }
     },
-    [isDemoMode, user, pushToast],
+    [isDemoMode, user, pushToast, expenses],
   );
 
   const removeExpense = useCallback(
     async (id: string) => {
       if (isDemoMode) {
         setExpenses((prev) => prev.filter((e) => e.id !== id));
+        removeExpenseFromLocalStorage(id);
         pushToast('info', 'Expense removed.');
         return;
       }
       if (!user) return;
-      await fsDeleteExpense(user.uid, id);
-      pushToast('info', 'Expense deleted from cloud ledger.');
+      const removed = expenses.find((e) => e.id === id);
+      setExpenses((prev) => prev.filter((e) => e.id !== id));
+      try {
+        await fsDeleteExpense(user.uid, id);
+        pushToast('info', 'Expense deleted from cloud ledger.');
+      } catch (err) {
+        if (removed) setExpenses((prev) => [removed, ...prev]);
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to delete expense. Please try again.',
+        );
+      }
     },
-    [isDemoMode, user, pushToast],
+    [isDemoMode, user, pushToast, expenses],
   );
 
   const saveBudget = useCallback(
@@ -328,28 +484,64 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
             },
           ]);
         }
+        saveBudgetsToLocalStorage([...loadBudgetsFromLocalStorage()]);
         pushToast('success', `Saved budget for ${input.category}.`);
         return;
       }
       if (!user) return;
-      await fsUpsertBudget(user.uid, existingId, input);
-      pushToast('success', `Saved budget for ${input.category}.`);
+      const prevBudgets = [...budgets];
+      const nextBudgets = existingId
+        ? prevBudgets.map((b) =>
+            b.id === existingId
+              ? { ...b, monthlyLimit: input.monthlyLimit, alertThresholdPercent: input.alertThresholdPercent }
+              : b,
+          )
+        : [
+            ...prevBudgets,
+            {
+              id: `bgt_${Date.now()}`,
+              ownerId: user.uid,
+              ...input,
+            },
+          ];
+      setBudgets(nextBudgets);
+      try {
+        await fsUpsertBudget(user.uid, existingId, input);
+        pushToast('success', `Saved budget for ${input.category}.`);
+      } catch (err) {
+        setBudgets(prevBudgets);
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to save budget. Please try again.',
+        );
+      }
     },
-    [isDemoMode, user, pushToast],
+    [isDemoMode, user, pushToast, budgets],
   );
 
   const removeBudget = useCallback(
     async (id: string) => {
       if (isDemoMode) {
         setBudgets((prev) => prev.filter((b) => b.id !== id));
+        removeBudgetFromLocalStorage(id);
         pushToast('info', 'Category budget removed.');
         return;
       }
       if (!user) return;
-      await fsDeleteBudget(user.uid, id);
-      pushToast('info', 'Category budget removed.');
+      const removed = budgets.find((b) => b.id === id);
+      setBudgets((prev) => prev.filter((b) => b.id !== id));
+      try {
+        await fsDeleteBudget(user.uid, id);
+        pushToast('info', 'Category budget removed.');
+      } catch (err) {
+        if (removed) setBudgets((prev) => [...prev, removed]);
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to delete budget. Please try again.',
+        );
+      }
     },
-    [isDemoMode, user, pushToast],
+    [isDemoMode, user, pushToast, budgets],
   );
 
   const addRecurringBill = useCallback(
@@ -363,12 +555,27 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
             ...input,
           },
         ]);
+        saveRecurringBillsToLocalStorage([...loadRecurringBillsFromLocalStorage()]);
         pushToast('success', `Scheduled "${input.title}".`);
         return;
       }
       if (!user) return;
-      await fsCreateRecurring(user.uid, input);
-      pushToast('success', `Scheduled "${input.title}".`);
+      const next: RecurringBill = {
+        id: `rec_${Date.now()}`,
+        ownerId: user.uid,
+        ...input,
+      };
+      setRecurringBills((prev) => [...prev, next]);
+      try {
+        await fsCreateRecurring(user.uid, input);
+        pushToast('success', `Scheduled "${input.title}".`);
+      } catch (err) {
+        setRecurringBills((prev) => prev.filter((r) => r.id !== next.id));
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to schedule bill. Please try again.',
+        );
+      }
     },
     [isDemoMode, user, pushToast],
   );
@@ -377,12 +584,22 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     async (id: string, input: SanitizedRecurringInput) => {
       if (isDemoMode) {
         setRecurringBills((prev) => prev.map((r) => (r.id === id ? { ...r, ...input } : r)));
+        saveRecurringBillsToLocalStorage([...loadRecurringBillsFromLocalStorage()]);
         pushToast('success', `Updated "${input.title}".`);
         return;
       }
       if (!user) return;
-      await fsUpdateRecurring(user.uid, id, input);
-      pushToast('success', `Updated "${input.title}".`);
+      setRecurringBills((prev) => prev.map((r) => (r.id === id ? { ...r, ...input } : r)));
+      try {
+        await fsUpdateRecurring(user.uid, id, input);
+        pushToast('success', `Updated "${input.title}".`);
+      } catch (err) {
+        setRecurringBills((prev) => prev.map((r) => (r.id === id ? { ...r, ...input } : r)));
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to update bill. Please try again.',
+        );
+      }
     },
     [isDemoMode, user, pushToast],
   );
@@ -413,6 +630,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
           recurringId: bill.id,
         };
         setExpenses((prev) => [nextExpense, ...prev]);
+        appendExpenseToLocalStorage(nextExpense);
         setRecurringBills((prev) =>
           prev.map((r) =>
             r.id === bill.id
@@ -424,12 +642,58 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
               : r,
           ),
         );
+        saveRecurringBillsToLocalStorage([...loadRecurringBillsFromLocalStorage()]);
         pushToast('success', `Logged "${bill.title}" and advanced next due date.`);
         return;
       }
       if (!user) return;
-      await fsMarkRecurringPaid(user.uid, bill, convertedAmount, exchangeRate, paidDate);
-      pushToast('success', `Logged "${bill.title}" and updated schedule.`);
+      const nextExpense: Expense = {
+        id: `exp_${Date.now()}`,
+        ownerId: user.uid,
+        title: bill.title,
+        amount: bill.amount,
+        currency: bill.currency,
+        exchangeRate,
+        convertedAmount,
+        category: bill.category,
+        date: paidDate,
+        monthKey: paidDate.slice(0, 7),
+        notes: `Recurring ${bill.cadence} bill payment`,
+        recurringId: bill.id,
+      };
+      setExpenses((prev) => [nextExpense, ...prev]);
+      setRecurringBills((prev) =>
+        prev.map((r) =>
+          r.id === bill.id
+            ? {
+                ...r,
+                nextDueDate: advanceRecurringDate(r.nextDueDate, r.cadence),
+                lastPaidDate: paidDate,
+              }
+            : r,
+        ),
+      );
+      try {
+        await fsMarkRecurringPaid(user.uid, bill, convertedAmount, exchangeRate, paidDate);
+        pushToast('success', `Logged "${bill.title}" and updated schedule.`);
+      } catch (err) {
+        setExpenses((prev) => prev.filter((e) => e.id !== nextExpense.id));
+        setRecurringBills((prev) =>
+          prev.map((r) =>
+            r.id === bill.id
+              ? {
+                  ...r,
+                  nextDueDate: bill.nextDueDate,
+                  lastPaidDate: bill.lastPaidDate,
+                }
+              : r,
+          ),
+        );
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to log payment. Please try again.',
+        );
+      }
     },
     [isDemoMode, user, preferences.baseCurrency, rates, pushToast],
   );
@@ -438,34 +702,185 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     async (id: string) => {
       if (isDemoMode) {
         setRecurringBills((prev) => prev.filter((r) => r.id !== id));
+        removeRecurringBillFromLocalStorage(id);
         pushToast('info', 'Recurring bill removed.');
         return;
       }
       if (!user) return;
-      await fsDeleteRecurring(user.uid, id);
-      pushToast('info', 'Recurring bill removed.');
+      const removed = recurringBills.find((r) => r.id === id);
+      setRecurringBills((prev) => prev.filter((r) => r.id !== id));
+      try {
+        await fsDeleteRecurring(user.uid, id);
+        pushToast('info', 'Recurring bill removed.');
+      } catch (err) {
+        if (removed) setRecurringBills((prev) => [...prev, removed]);
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to remove bill. Please try again.',
+        );
+      }
     },
-    [isDemoMode, user, pushToast],
+    [isDemoMode, user, pushToast, recurringBills],
   );
 
-  const updatePreferences = useCallback(
-    async (updates: {
-      baseCurrency: CurrencyCode;
-      monthlyBudgetLimit: number;
-      themePreference: ThemePreference;
-    }) => {
-      lastRemoteThemeRef.current = updates.themePreference;
-      setThemePreference(updates.themePreference);
-      setPreferences((prev) => ({ ...prev, ...updates }));
+  /**
+   * Writes preferences. Category fields are carried over from current state when
+   * a caller omits them, so a budget-only save from BudgetsView cannot blank the
+   * user's custom categories.
+   */
+  const persistPreferences = useCallback(
+    async (patch: Partial<PreferenceUpdates>, successMessage: string) => {
+      const prevPrefs = { ...preferences };
+      const merged: UserPreferences = {
+        ...preferences,
+        baseCurrency: patch.baseCurrency ?? preferences.baseCurrency,
+        monthlyBudgetLimit: patch.monthlyBudgetLimit ?? preferences.monthlyBudgetLimit,
+        themePreference: patch.themePreference ?? preferences.themePreference,
+        customCategories: patch.customCategories ?? preferences.customCategories ?? [],
+        categoryRenames: patch.categoryRenames ?? preferences.categoryRenames ?? {},
+      };
+
+      if (patch.themePreference && patch.themePreference !== prevPrefs.themePreference) {
+        lastRemoteThemeRef.current = patch.themePreference;
+        setThemePreference(patch.themePreference);
+      }
+      setPreferences(merged);
+
       if (isDemoMode) {
-        pushToast('success', 'Preferences updated.');
+        savePreferencesToLocalStorage(merged);
+        pushToast('success', successMessage);
         return;
       }
       if (!user) return;
-      await fsSavePreferences(user.uid, updates);
-      pushToast('success', 'Preferences saved to cloud.');
+      try {
+        await fsSavePreferences(user.uid, {
+          baseCurrency: merged.baseCurrency,
+          monthlyBudgetLimit: merged.monthlyBudgetLimit,
+          themePreference: merged.themePreference,
+          customCategories: merged.customCategories ?? [],
+          categoryRenames: merged.categoryRenames ?? {},
+        });
+        pushToast('success', successMessage);
+      } catch (err) {
+        // Roll back optimistic change on offline or other failure
+        setPreferences(prevPrefs);
+        setThemePreference(prevPrefs.themePreference);
+        lastRemoteThemeRef.current = prevPrefs.themePreference;
+        pushToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to save preferences. Change rolled back.',
+        );
+        throw err;
+      }
     },
-    [isDemoMode, user, setThemePreference, pushToast],
+    [isDemoMode, user, setThemePreference, pushToast, preferences],
+  );
+
+  const updatePreferences = useCallback(
+    async (updates: PreferenceUpdates) => {
+      await persistPreferences(updates, isDemoMode ? 'Preferences updated.' : 'Preferences saved to cloud.');
+    },
+    [persistPreferences, isDemoMode],
+  );
+
+  const addCategory = useCallback(
+    async (rawName: string) => {
+      const check = checkCategoryName(rawName, preferences);
+      if (!check.valid || !check.name) {
+        pushToast('error', check.error ?? 'Enter a valid category name.');
+        throw new Error(check.error ?? 'Invalid category name.');
+      }
+      const next: CustomCategory[] = [
+        ...(preferences.customCategories ?? []),
+        { name: check.name, color: nextCategoryColor(preferences) },
+      ];
+      await persistPreferences(
+        { customCategories: next },
+        `Added category "${check.name}".`,
+      );
+    },
+    [preferences, persistPreferences, pushToast],
+  );
+
+  /**
+   * Renames a built-in (tracked in `categoryRenames` so the constant set is
+   * untouched) or a custom category, then cascades the new name across every
+   * stored expense, budget and bill so no record is orphaned.
+   */
+  const renameCategory = useCallback(
+    async (original: BuiltInCategory | null, currentName: string, rawNewName: string) => {
+      const check = checkCategoryName(rawNewName, preferences, currentName);
+      if (!check.valid || !check.name) {
+        pushToast('error', check.error ?? 'Enter a valid category name.');
+        throw new Error(check.error ?? 'Invalid category name.');
+      }
+      if (check.name === currentName) return;
+      const renamed = check.name;
+
+      const customCategories = original
+        ? preferences.customCategories ?? []
+        : (preferences.customCategories ?? []).map((c) =>
+            c.name === currentName ? { ...c, name: renamed } : c,
+          );
+      const categoryRenames = original
+        ? { ...(preferences.categoryRenames ?? {}), [original]: renamed }
+        : { ...(preferences.categoryRenames ?? {}) };
+
+      // Persist the rename first: if it fails, preferences roll back and no
+      // record has been moved yet, so the ledger and the category list agree.
+      await persistPreferences({ customCategories, categoryRenames }, `Renamed to "${renamed}".`);
+
+      const nextExpenses = applyCategoryRename(expenses, currentName, renamed);
+      const nextBudgets = applyCategoryRename(budgets, currentName, renamed);
+      const nextBills = applyCategoryRename(recurringBills, currentName, renamed);
+
+      setExpenses(nextExpenses);
+      setBudgets(nextBudgets);
+      setRecurringBills(nextBills);
+
+      if (isDemoMode) {
+        // Without this the renamed records revert on refresh, since demo mode
+        // rehydrates from localStorage rather than from memory.
+        saveExpensesToLocalStorage(nextExpenses);
+        saveBudgetsToLocalStorage(nextBudgets);
+        saveRecurringBillsToLocalStorage(nextBills);
+        return;
+      }
+
+      if (user) {
+        try {
+          await fsRenameCategoryInCloud(user.uid, currentName, renamed);
+        } catch {
+          pushToast(
+            'error',
+            'Renamed locally, but existing records could not be moved in the cloud.',
+          );
+        }
+      }
+    },
+    [
+      preferences,
+      persistPreferences,
+      pushToast,
+      isDemoMode,
+      user,
+      expenses,
+      budgets,
+      recurringBills,
+    ],
+  );
+
+  const removeCategory = useCallback(
+    async (name: string) => {
+      const remaining = (preferences.customCategories ?? []).filter((c) => c.name !== name);
+      if (remaining.length === (preferences.customCategories ?? []).length) {
+        // A built-in cannot be deleted; only custom additions can.
+        pushToast('error', 'Built-in categories cannot be removed.');
+        throw new Error('Built-in categories cannot be removed.');
+      }
+      await persistPreferences({ customCategories: remaining }, `Removed category "${name}".`);
+    },
+    [preferences, persistPreferences, pushToast],
   );
 
   const toggleAppTheme = useCallback(async () => {
@@ -474,6 +889,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     toggleLocalTheme();
     setPreferences((prev) => ({ ...prev, themePreference: nextTheme }));
     if (isDemoMode || !user || !user.emailVerified) {
+      savePreferencesToLocalStorage({ ...preferences, themePreference: nextTheme });
       return;
     }
     try {
@@ -481,6 +897,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         baseCurrency: preferences.baseCurrency,
         monthlyBudgetLimit: preferences.monthlyBudgetLimit,
         themePreference: nextTheme,
+        // Carry the category fields so a theme toggle cannot blank them.
+        customCategories: preferences.customCategories ?? [],
+        categoryRenames: preferences.categoryRenames ?? {},
       });
     } catch {
       // Keep local theme applied even if remote sync fails offline
@@ -492,16 +911,22 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     user,
     preferences.baseCurrency,
     preferences.monthlyBudgetLimit,
+    preferences.customCategories,
+    preferences.categoryRenames,
   ]);
 
   const loadSampleHistory = useCallback(async () => {
     if (isDemoMode) {
-      const sample = buildSampleDataset('demo-user');
+      const sample = buildSampleDataset('local-user');
+      saveExpensesToLocalStorage(sample.expenses);
+      saveBudgetsToLocalStorage(sample.budgets);
+      saveRecurringBillsToLocalStorage(sample.recurringBills);
+      savePreferencesToLocalStorage(sample.preferences);
       setExpenses(sample.expenses);
       setBudgets(sample.budgets);
       setRecurringBills(sample.recurringBills);
       setPreferences(sample.preferences);
-      pushToast('success', 'Sample 6-month history loaded.');
+      pushToast('success', 'Sample 6-month history loaded. Data saved locally.');
       return;
     }
     if (!user) return;
@@ -590,6 +1015,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, user, setThemePreference, pushToast],
   );
 
+  // The category list is derived here, once per preference change, rather than
+  // being rebuilt inside every dropdown that renders it.
+  const categoryOptions = useMemo(() => resolveCategoryList(preferences), [preferences]);
+  const categoryNames = useMemo(() => resolveCategoryNames(preferences), [preferences]);
+
   const value = useMemo(
     () => ({
       expenses,
@@ -614,6 +1044,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       payRecurringBill,
       removeRecurringBill,
       updatePreferences,
+      addCategory,
+      renameCategory,
+      removeCategory,
+      categoryOptions,
+      categoryNames,
       toggleAppTheme,
       loadSampleHistory,
       downloadBackup,
@@ -642,6 +1077,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       payRecurringBill,
       removeRecurringBill,
       updatePreferences,
+      addCategory,
+      renameCategory,
+      removeCategory,
+      categoryOptions,
+      categoryNames,
       toggleAppTheme,
       loadSampleHistory,
       downloadBackup,

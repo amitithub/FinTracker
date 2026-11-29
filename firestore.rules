@@ -34,19 +34,32 @@ service cloud.firestore {
       return currency in ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'CAD', 'AUD', 'SGD', 'CHF'];
     }
 
+    // Category names are user-extensible: the ten built-ins can be renamed and
+    // additional ones added, so membership cannot be a fixed list. The shape of
+    // the name is constrained instead. This charset and length bound must stay
+    // in sync with CATEGORY_NAME_PATTERN / MAX_CATEGORY_NAME_LENGTH in
+    // src/lib/categories.ts and the same regex in src/__tests__/rules.test.ts.
+    function isValidCategoryName(name) {
+      return name is string &&
+        name.size() >= 1 &&
+        name.size() <= 40 &&
+        name.matches('^[a-zA-Z0-9 &_.+\\-]+$');
+    }
+
     function isValidCategory(category) {
-      return category in [
-        'Housing',
-        'Food & Dining',
-        'Transport',
-        'Utilities',
-        'Healthcare',
-        'Shopping',
-        'Entertainment',
-        'Travel',
-        'Software & Subscriptions',
-        'Other'
-      ];
+      return isValidCategoryName(category);
+    }
+
+    // Rules cannot iterate a list to validate each element, so only the container
+    // type and size are bounded here. Per-element shape is enforced client-side
+    // before every write. Acceptable because the field is owner-scoped and never
+    // participates in an authorization decision.
+    function isValidCustomCategories(categories) {
+      return categories is list && categories.size() <= 50;
+    }
+
+    function isValidCategoryRenames(renames) {
+      return renames is map && renames.size() <= 20;
     }
 
     function isValidDateStr(dateStr) {
@@ -59,7 +72,15 @@ service cloud.firestore {
 
     function isValidUserPreferences(data, userId) {
       return data.keys().hasAll(['ownerId', 'baseCurrency', 'monthlyBudgetLimit', 'themePreference', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'baseCurrency', 'monthlyBudgetLimit', 'themePreference', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'baseCurrency',
+          'monthlyBudgetLimit',
+          'themePreference',
+          'customCategories',
+          'categoryRenames',
+          'updatedAt'
+        ]) &&
         data.ownerId == userId &&
         isValidId(data.ownerId) &&
         isValidCurrency(data.baseCurrency) &&
@@ -67,6 +88,9 @@ service cloud.firestore {
         data.monthlyBudgetLimit >= 0 &&
         data.monthlyBudgetLimit <= 100000000 &&
         data.themePreference in ['light', 'dark', 'system'] &&
+        // Optional, so documents written before custom categories still validate.
+        (!('customCategories' in data) || isValidCustomCategories(data.customCategories)) &&
+        (!('categoryRenames' in data) || isValidCategoryRenames(data.categoryRenames)) &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -206,6 +230,8 @@ service cloud.firestore {
           'baseCurrency',
           'monthlyBudgetLimit',
           'themePreference',
+          'customCategories',
+          'categoryRenames',
           'updatedAt'
         ]);
       allow delete: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
@@ -254,6 +280,11 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
+          // `category` is needed by the rename cascade, which moves existing
+          // budgets onto the new name. Expenses and bills already permit it, so
+          // omitting it here made a rename succeed for those and silently fail
+          // for budgets.
+          'category',
           'monthlyLimit',
           'alertThresholdPercent',
           'updatedAt'
