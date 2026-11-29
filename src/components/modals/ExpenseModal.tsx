@@ -3,10 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeftRight, X } from 'lucide-react';
 import { useLedger } from '../../contexts/LedgerContext';
 import { getTodayDateStr } from '../../lib/analytics';
+import { DEFAULT_CATEGORY_COLOR, ResolvedCategory } from '../../lib/categories';
 import { convertCurrency, formatCurrency, getExchangeRate } from '../../lib/currency';
 import { validateExpenseInput } from '../../lib/validation';
 import {
-  CATEGORIES,
   CURRENCIES,
   CurrencyCode,
   Expense,
@@ -22,14 +22,43 @@ interface ExpenseModalProps {
 }
 
 export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProps) {
-  const { preferences, rates, addExpense, editExpense, removeExpense, pushToast } = useLedger();
+  const {
+    preferences,
+    rates,
+    addExpense,
+    editExpense,
+    removeExpense,
+    pushToast,
+    categoryOptions,
+    categoryNames,
+  } = useLedger();
+
+  // A record can reference a category the user has since removed; keep it
+  // selectable so editing an old expense cannot silently reassign it.
+  const orphanedCategory =
+    editingExpense && !categoryNames.includes(editingExpense.category)
+      ? [
+          {
+            name: editingExpense.category,
+            color: DEFAULT_CATEGORY_COLOR,
+            builtIn: false,
+            originalName: null,
+          } as ResolvedCategory,
+        ]
+      : [];
+  const selectableCategories = [...categoryOptions, ...orphanedCategory];
 
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>(preferences.baseCurrency);
   const [customRate, setCustomRate] = useState<string>('1');
   const [useManualRate, setUseManualRate] = useState(false);
-  const [category, setCategory] = useState<ExpenseCategory>('Food & Dining');
+  // Default to "Food & Dining" under whatever the user has renamed it to.
+  const defaultCategory =
+    categoryOptions.find((c) => c.originalName === 'Food & Dining')?.name ??
+    categoryOptions[0]?.name ??
+    'Other';
+  const [category, setCategory] = useState<ExpenseCategory>(defaultCategory);
   const [date, setDate] = useState(getTodayDateStr());
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -38,6 +67,12 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
 
   useEffect(() => {
     if (!open) return;
+    // Clear the busy flag whenever the modal (re)opens. It was previously only
+    // reset in the `finally` of a save, so a save that never settled — a cloud
+    // write queued while offline neither resolves nor rejects — left `saving`
+    // stuck true. Reopening the modal then showed a disabled "Saving..." button
+    // before the user had touched anything, with no way to save.
+    setSaving(false);
     setConfirmDelete(false);
     if (editingExpense) {
       setTitle(editingExpense.title);
@@ -54,12 +89,12 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
       setCurrency(preferences.baseCurrency);
       setCustomRate('1');
       setUseManualRate(false);
-      setCategory('Food & Dining');
+      setCategory(defaultCategory);
       setDate(getTodayDateStr());
       setNotes('');
     }
     setErrors({});
-  }, [open, editingExpense, preferences.baseCurrency]);
+  }, [open, editingExpense, preferences.baseCurrency, defaultCategory]);
 
   const effectiveRate = useManualRate
     ? Number(customRate) || 0
@@ -90,16 +125,20 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const result = validateExpenseInput({
-      title,
-      amount,
-      currency,
-      exchangeRate: effectiveRate,
-      category,
-      date,
-      notes,
-      recurringId: editingExpense?.recurringId,
-    });
+    if (saving) return;
+    const result = validateExpenseInput(
+      {
+        title,
+        amount,
+        currency,
+        exchangeRate: effectiveRate,
+        category,
+        date,
+        notes,
+        recurringId: editingExpense?.recurringId,
+      },
+      selectableCategories.map((c) => c.name),
+    );
 
     if (!result.valid || !result.sanitized) {
       setErrors(result.errors);
@@ -107,18 +146,53 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
     }
 
     setSaving(true);
-    try {
-      if (editingExpense) {
-        await editExpense(editingExpense.id, result.sanitized);
-      } else {
-        await addExpense(result.sanitized);
-      }
+    // A cloud write issued while the backend is unreachable is queued by the
+    // SDK and neither resolves nor rejects, so awaiting it directly left the
+    // button on "Saving..." indefinitely. Bound the wait: the ledger already
+    // updated optimistically, so once the timeout elapses the modal closes and
+    // the entry shows the new values. The write stays queued and syncs later.
+    // Settled separately so that a rejection arriving *after* the timeout can
+    // never surface as an unhandled rejection.
+    type Outcome = { ok: true } | { ok: false; err: unknown };
+    const outcome: { value: Outcome | null } = { value: null };
+    const write = (editingExpense
+      ? editExpense(editingExpense.id, result.sanitized)
+      : addExpense(result.sanitized)
+    ).then(
+      () => {
+        outcome.value = { ok: true };
+      },
+      (err: unknown) => {
+        outcome.value = { ok: false, err };
+      },
+    );
+
+    let timedOut = false;
+    const timeout = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, 6000);
+    });
+
+    await Promise.race([write, timeout]);
+    // Give the write one microtask-turn to record its outcome, so a failure that
+    // resolved at the same instant as the timeout is still reported.
+    await Promise.resolve();
+
+    if (timedOut && !outcome.value) {
+      pushToast(
+        'info',
+        'Saved on this device. The cloud is slow to respond, so it will sync in the background.',
+      );
       onClose();
-    } catch (err) {
+    } else if (outcome.value && !outcome.value.ok) {
+      const err = outcome.value.err;
       pushToast('error', err instanceof Error ? err.message : 'Failed to save expense.');
-    } finally {
-      setSaving(false);
+    } else {
+      onClose();
     }
+    setSaving(false);
   };
 
   const handleDelete = async () => {
@@ -128,14 +202,39 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
       return;
     }
     setSaving(true);
-    try {
-      await removeExpense(editingExpense.id);
+    // Same bounded wait as the save path: a delete queued while offline neither
+    // resolves nor rejects, which would otherwise leave the modal stuck.
+    type Outcome = { ok: true } | { ok: false; err: unknown };
+    const outcome: { value: Outcome | null } = { value: null };
+    const removal = removeExpense(editingExpense.id).then(
+      () => {
+        outcome.value = { ok: true };
+      },
+      (err: unknown) => {
+        outcome.value = { ok: false, err };
+      },
+    );
+    let timedOut = false;
+    const timeout = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, 6000);
+    });
+
+    await Promise.race([removal, timeout]);
+    await Promise.resolve();
+
+    if (timedOut && !outcome.value) {
+      pushToast('info', 'Deleted on this device; the cloud will catch up shortly.');
       onClose();
-    } catch (err) {
+    } else if (outcome.value && !outcome.value.ok) {
+      const err = outcome.value.err;
       pushToast('error', err instanceof Error ? err.message : 'Failed to delete expense.');
-    } finally {
-      setSaving(false);
+    } else {
+      onClose();
     }
+    setSaving(false);
   };
 
   return (
@@ -317,9 +416,9 @@ export function ExpenseModal({ open, editingExpense, onClose }: ExpenseModalProp
                     onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
+                    {selectableCategories.map((cat) => (
+                      <option key={cat.name} value={cat.name}>
+                        {cat.name}
                       </option>
                     ))}
                   </select>

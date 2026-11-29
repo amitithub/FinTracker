@@ -37,7 +37,13 @@ export const CATEGORIES = [
   'Other',
 ] as const;
 
-export type ExpenseCategory = (typeof CATEGORIES)[number];
+export type BuiltInCategory = (typeof CATEGORIES)[number];
+
+/**
+ * Categories are user-extensible: `BuiltInCategory` keeps autocomplete for the
+ * shipped set, while any user-defined name is also a valid stored value.
+ */
+export type ExpenseCategory = BuiltInCategory | (string & {});
 
 export const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
   Housing: '#2563EB',
@@ -51,6 +57,37 @@ export const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
   'Software & Subscriptions': '#16A34A',
   Other: '#64748B',
 };
+
+export interface CustomCategory {
+  name: string;
+  color: string;
+}
+
+export interface UserPreferences {
+  ownerId: string;
+  baseCurrency: CurrencyCode;
+  monthlyBudgetLimit: number;
+  themePreference: ThemePreference;
+  /** Categories the user added on top of the built-in set. */
+  customCategories?: CustomCategory[];
+  /**
+   * Display name for a built-in category, keyed by its original name.
+   * Built-ins are compile-time constants, so a rename is persisted here and
+   * cascaded into stored records rather than mutating `CATEGORIES`.
+   */
+  categoryRenames?: Record<string, string>;
+  updatedAt?: string;
+}
+
+/** A partial preference write. Category fields are optional so existing callers
+ *  that only touch currency/budget/theme do not have to restate them. */
+export interface PreferenceUpdates {
+  baseCurrency: CurrencyCode;
+  monthlyBudgetLimit: number;
+  themePreference: ThemePreference;
+  customCategories?: CustomCategory[];
+  categoryRenames?: Record<string, string>;
+}
 
 export const CADENCES = ['weekly', 'monthly', 'yearly'] as const;
 export type BillCadence = (typeof CADENCES)[number];
@@ -66,14 +103,6 @@ export const MAX_EXCHANGE_RATE = 1_000_000;
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
-
-export interface UserPreferences {
-  ownerId: string;
-  baseCurrency: CurrencyCode;
-  monthlyBudgetLimit: number;
-  themePreference: ThemePreference;
-  updatedAt?: string;
-}
 
 export interface Expense {
   id: string;

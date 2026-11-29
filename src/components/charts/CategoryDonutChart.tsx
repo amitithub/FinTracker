@@ -136,8 +136,8 @@ export function CategoryDonutChart({
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span
                         className="w-2.5 h-2.5 rounded-sm shrink-0"
                         style={{ backgroundColor: seg.color }}
@@ -146,7 +146,7 @@ export function CategoryDonutChart({
                         {seg.category}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 text-xs font-mono tabular-nums">
+                    <div className="flex items-center gap-2 shrink-0 text-xs font-mono tabular-nums whitespace-nowrap">
                       <span className="text-slate-500 dark:text-slate-400">{seg.percentage}%</span>
                       <span className="font-semibold text-slate-900 dark:text-slate-100">
                         {formatCurrency(seg.total, baseCurrency, true)}

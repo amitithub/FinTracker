@@ -28,7 +28,15 @@ interface ImportExpensesModalProps {
 }
 
 export function ImportExpensesModal({ open, onClose }: ImportExpensesModalProps) {
-  const { expenses, preferences, rates, importExpenses, downloadBackup, pushToast } = useLedger();
+  const {
+    expenses,
+    preferences,
+    rates,
+    importExpenses,
+    downloadBackup,
+    pushToast,
+    categoryNames,
+  } = useLedger();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fileName, setFileName] = useState<string>('');
@@ -70,8 +78,20 @@ export function ImportExpensesModal({ open, onClose }: ImportExpensesModalProps)
       rates,
       existingExpenses: expenses,
       convertNegativeToPositive: convertNegative,
+      knownCategories: categoryNames,
+      categoryRenames: preferences.categoryRenames,
     });
-  }, [rows, mapping, defaultCurrency, preferences.baseCurrency, rates, expenses, convertNegative]);
+  }, [
+    rows,
+    mapping,
+    defaultCurrency,
+    preferences.baseCurrency,
+    preferences.categoryRenames,
+    rates,
+    expenses,
+    convertNegative,
+    categoryNames,
+  ]);
 
   const rowsToImport = useMemo(() => {
     const selected = skipDuplicates

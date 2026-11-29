@@ -1,6 +1,13 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  Firestore,
+  getDocFromServer,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -52,7 +59,21 @@ let firebaseInitError: string | null = null;
 if (isFirebaseConfigured) {
   try {
     app = initializeApp(firebaseConfig);
-    db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    // Offline persistence so writes queue locally and flush when back online.
+    // Set through settings at init: `enableIndexedDbPersistence()` is obsolete
+    // and slated for removal, and calling it alongside `localCache` throws.
+    // The multi-tab manager also removes the old single-tab
+    // `failed-precondition` failure that silently disabled persistence whenever
+    // a second tab was open.
+    db = initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId,
+    );
     auth = getAuth(app);
     googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -70,8 +91,21 @@ if (isFirebaseConfigured) {
 
 export { app, auth, db, firebaseInitError, googleProvider };
 
+/**
+ * Identifies the Firestore backend this build talks to. Cached cloud data is
+ * tagged with it so a cache written against one project/database is never
+ * replayed as if it were another's.
+ */
+export const backendKey = `${firebaseConfig.projectId}/${firebaseConfig.firestoreDatabaseId}`;
+
 let connectionTested = false;
 
+/**
+ * Probes the backend once. Deliberately NOT called at module load: it performs a
+ * server round-trip, so running it on import made the app open a Firestore
+ * channel on the auth screen and in demo mode, where no cloud data is in play.
+ * Call it when a real cloud session begins instead.
+ */
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested || !db) return;
   connectionTested = true;
@@ -83,5 +117,3 @@ export async function testFirestoreConnection(): Promise<void> {
     }
   }
 }
-
-testFirestoreConnection();

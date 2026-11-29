@@ -77,7 +77,9 @@ describe('FinTrack interactive flows, theme switching, CRUD operations, charts &
     render(<App />);
 
     // Enter Demo Mode
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    // Load sample data so charts & breakdowns render
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
 
     // Overview KPI & visualizations appear with INR default
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();

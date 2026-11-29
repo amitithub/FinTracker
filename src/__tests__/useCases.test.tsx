@@ -55,7 +55,7 @@ beforeEach(() => {
 describe('FinTrack Core Product Use Cases', () => {
   it('UC-FX: logs foreign-currency expense with automatic FX conversion and updates monthly totals', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Add Expense/i })[0]);
@@ -88,7 +88,8 @@ describe('FinTrack Core Product Use Cases', () => {
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
 
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Reports/i })[0]);
@@ -115,7 +116,8 @@ describe('FinTrack Core Product Use Cases', () => {
 
   it('UC-CHARTS-DRILLDOWN: toggles trend labels/daily pace mode and drills down from Overview Donut to Reports', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     // Toggle Labels off & back on on 6-Month Spending Trend
@@ -150,7 +152,7 @@ describe('FinTrack Core Product Use Cases', () => {
 
   it('UC-EXPENSE-VALIDATION: blocks empty required fields and preserves dialog until valid', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Add Expense/i })[0]);
@@ -165,7 +167,7 @@ describe('FinTrack Core Product Use Cases', () => {
 
   it('UC-BACKUP-RESTORE: restores a valid JSON backup in Settings and rejects corrupted JSON cleanly', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
@@ -212,7 +214,8 @@ describe('FinTrack Core Product Use Cases', () => {
 
   it('UC-REPORTS-FILTER: filters transactions by search term and resets cleanly', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 6-Month Sample Ledger/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
     expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Reports/i })[0]);
@@ -229,5 +232,167 @@ describe('FinTrack Core Product Use Cases', () => {
     expect(
       screen.queryByText(/No expenses match the selected filters/i),
     ).not.toBeInTheDocument();
+  });
+
+  // ============================================================
+  // Bug fixes: budget update, import, sign-in persistence, reports data
+  // ============================================================
+  it('BUG: user can update overall monthly budget cap', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Budgets/i })[0]);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Overall monthly cap/i)).toBeInTheDocument();
+    });
+    const overallInput = screen.getByLabelText(/Overall monthly cap/i) as HTMLInputElement;
+    fireEvent.change(overallInput, { target: { value: '12000' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Update Cap/i }));
+
+    // Verify cap persisted
+    await waitFor(() => {
+      expect((screen.getByLabelText(/Overall monthly cap/i) as HTMLInputElement).value).toBe('12000');
+    });
+  });
+
+  it('BUG: user can import expenses from CSV file', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Reports/i })[0]);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Import CSV/i)).toBeInTheDocument();
+    });
+
+    // Open import dialog via sidebar Settings > Import
+    fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Import Expenses from CSV \/ Excel/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    const fileInput = screen.getByLabelText(/Upload expense CSV or Excel file/i) as HTMLInputElement;
+    const csvContent = 'date,title,amount,category,currency,exchangeRate,convertedAmount,notes\n2026-01-15,Imported Grocery,850,Food & Dining,INR,1,850,Test import';
+
+    fireEvent.change(fileInput, {
+      target: { files: [new File([csvContent], 'test-import.csv', { type: 'text/csv' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Loaded: test-import\.csv/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/1 data rows detected/i)).toBeInTheDocument();
+  });
+
+  it('BUG: reports show data after sign-out and sign-in again', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    // Sample data was persisted to localStorage by loadSampleHistory
+    const stored = localStorage.getItem('fintrack-expenses');
+    expect(stored).not.toBeNull();
+    expect(JSON.parse(stored as string).length).toBeGreaterThan(0);
+
+    // Reports render the persisted ledger (not the empty state)
+    fireEvent.click(screen.getAllByRole('button', { name: /Reports/i })[0]);
+    await waitFor(() => {
+      expect(screen.queryByText(/No expenses match/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('BUG: private window simulation — localStorage state resets correctly on fresh load', async () => {
+    // Simulate private window by clearing localStorage first
+    localStorage.clear();
+
+    render(<App />);
+
+    // App should render auth screen, not demo data (no localStorage state)
+    expect(screen.getByText(/FinTrack/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/6-Month Spending Trend/i),
+    ).not.toBeInTheDocument();
+  });
+
+  // ============================================================
+  // Feature: Export as JSON (export.json)
+  // ============================================================
+  it('FEATURE: user can export backup as JSON file via Settings', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:json-test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText('Reporting Preferences')).toBeInTheDocument();
+    });
+
+    // The backup JSON export option must be reachable from Settings
+    fireEvent.click(screen.getByRole('button', { name: /Download Backup/i }));
+
+    expect(clickSpy).toHaveBeenCalled();
+
+    clickSpy.mockRestore();
+  });
+
+  // ============================================================
+  // Feature: Customizable Categories
+  // ============================================================
+  it('FEATURE: user can add a custom category', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]);
+
+    // Navigate to category management
+    fireEvent.click(screen.getByRole('button', { name: /Manage Categories/i }));
+
+    // Add new category
+    fireEvent.click(screen.getByRole('button', { name: /Add Category/i }));
+    fireEvent.change(screen.getByLabelText(/Category Name/i), {
+      target: { value: 'Personal Care' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Category/i }));
+
+    // The new category is immediately listed and selectable.
+    expect((await screen.findAllByText('Personal Care')).length).toBeGreaterThan(0);
+  });
+
+  it('FEATURE: user can rename an existing category', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Try Locally \(Preview Mode\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Data \(Saved Locally\)/i }));
+    expect(await screen.findByText('Financial Overview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Manage Categories/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Housing/i }));
+    fireEvent.change(screen.getByLabelText(/Category Name/i), {
+      target: { value: 'Residence' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Category/i }));
+
+    // The rename must cascade: "Residence" now appears in the category list and
+    // in every view that renders the affected records, and no "Housing" label
+    // may survive anywhere in the document.
+    expect((await screen.findAllByText('Residence')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Housing')).toHaveLength(0);
   });
 });

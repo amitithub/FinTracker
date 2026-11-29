@@ -1,12 +1,20 @@
 import {
   CategoryBudget,
+  CATEGORIES,
   CurrencyCode,
+  CustomCategory,
   Expense,
   MAX_AMOUNT,
   RecurringBill,
   ThemePreference,
   UserPreferences,
 } from '../types/expense';
+import {
+  CATEGORY_NAME_PATTERN,
+  DEFAULT_CATEGORY_COLOR,
+  MAX_CATEGORY_NAME_LENGTH,
+  resolveCategoryNames,
+} from './categories';
 import {
   isValidCurrency,
   SanitizedBudgetInput,
@@ -337,6 +345,9 @@ export interface FinTrackBackupPayload {
     baseCurrency: CurrencyCode;
     monthlyBudgetLimit: number;
     themePreference: ThemePreference;
+    /** Absent in v1 backups written before custom categories existed. */
+    customCategories?: CustomCategory[];
+    categoryRenames?: Record<string, string>;
   };
   expenses: SanitizedExpenseInput[];
   budgets: SanitizedBudgetInput[];
@@ -357,6 +368,8 @@ export function generateBackupJson(input: {
       baseCurrency: input.preferences.baseCurrency,
       monthlyBudgetLimit: input.preferences.monthlyBudgetLimit,
       themePreference: input.preferences.themePreference,
+      customCategories: input.preferences.customCategories ?? [],
+      categoryRenames: input.preferences.categoryRenames ?? {},
     },
     expenses: input.expenses.map((e) => ({
       title: e.title,
@@ -425,76 +438,8 @@ export function parseAndValidateBackup(
     return { valid: false, error: 'Backup contains too many records (limit 5,000).' };
   }
 
-  const expenses: SanitizedExpenseInput[] = [];
-  for (let i = 0; i < rawExpenses.length; i++) {
-    const item = rawExpenses[i] as Record<string, unknown>;
-    if (!item || typeof item !== 'object') {
-      return { valid: false, error: `Invalid expense entry at index ${i}.` };
-    }
-    const check = validateExpenseInput({
-      title: String(item.title ?? ''),
-      amount: typeof item.amount === 'number' || typeof item.amount === 'string' ? item.amount : '',
-      currency: String(item.currency ?? ''),
-      exchangeRate:
-        typeof item.exchangeRate === 'number' || typeof item.exchangeRate === 'string'
-          ? item.exchangeRate
-          : 1,
-      category: String(item.category ?? ''),
-      date: String(item.date ?? ''),
-      notes: typeof item.notes === 'string' ? item.notes : '',
-      recurringId: typeof item.recurringId === 'string' ? item.recurringId : undefined,
-    });
-    if (!check.valid || !check.sanitized) {
-      return { valid: false, error: `Invalid expense entry at row ${i + 1}.` };
-    }
-    expenses.push(check.sanitized);
-  }
-
-  const budgets: SanitizedBudgetInput[] = [];
-  for (let i = 0; i < rawBudgets.length; i++) {
-    const item = rawBudgets[i] as Record<string, unknown>;
-    if (!item || typeof item !== 'object') {
-      return { valid: false, error: `Invalid budget entry at index ${i}.` };
-    }
-    const check = validateBudgetInput({
-      category: String(item.category ?? ''),
-      monthlyLimit:
-        typeof item.monthlyLimit === 'number' || typeof item.monthlyLimit === 'string'
-          ? item.monthlyLimit
-          : '',
-      alertThresholdPercent:
-        typeof item.alertThresholdPercent === 'number' || typeof item.alertThresholdPercent === 'string'
-          ? item.alertThresholdPercent
-          : 80,
-    });
-    if (!check.valid || !check.sanitized) {
-      return { valid: false, error: `Invalid budget entry at row ${i + 1}.` };
-    }
-    budgets.push(check.sanitized);
-  }
-
-  const recurringBills: SanitizedRecurringInput[] = [];
-  for (let i = 0; i < rawRecurring.length; i++) {
-    const item = rawRecurring[i] as Record<string, unknown>;
-    if (!item || typeof item !== 'object') {
-      return { valid: false, error: `Invalid recurring bill entry at index ${i}.` };
-    }
-    const check = validateRecurringInput({
-      title: String(item.title ?? ''),
-      amount: typeof item.amount === 'number' || typeof item.amount === 'string' ? item.amount : '',
-      currency: String(item.currency ?? ''),
-      category: String(item.category ?? ''),
-      cadence: String(item.cadence ?? ''),
-      nextDueDate: String(item.nextDueDate ?? ''),
-      autoRemind: Boolean(item.autoRemind ?? true),
-      lastPaidDate: typeof item.lastPaidDate === 'string' ? item.lastPaidDate : '',
-    });
-    if (!check.valid || !check.sanitized) {
-      return { valid: false, error: `Invalid recurring bill entry at row ${i + 1}.` };
-    }
-    recurringBills.push(check.sanitized);
-  }
-
+  // Preferences are parsed before the records: the category set they define is
+  // what makes the records' category values valid.
   const rawPrefs = (obj.preferences && typeof obj.preferences === 'object'
     ? obj.preferences
     : {}) as Record<string, unknown>;
@@ -509,6 +454,125 @@ export function parseAndValidateBackup(
   const themePreference: ThemePreference =
     rawTheme === 'light' || rawTheme === 'dark' || rawTheme === 'system' ? rawTheme : 'system';
 
+  // Only well-formed custom categories are carried over, so a hand-edited
+  // backup cannot inject a name the backend would later reject.
+  const customCategories: CustomCategory[] = (Array.isArray(rawPrefs.customCategories)
+    ? rawPrefs.customCategories
+    : []
+  )
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .map((c) => ({
+      name: String(c.name ?? '').trim(),
+      color: typeof c.color === 'string' && c.color ? c.color : DEFAULT_CATEGORY_COLOR,
+    }))
+    .filter(
+      (c) =>
+        c.name.length > 0 &&
+        c.name.length <= MAX_CATEGORY_NAME_LENGTH &&
+        CATEGORY_NAME_PATTERN.test(c.name),
+    );
+
+  const categoryRenames: Record<string, string> = {};
+  if (rawPrefs.categoryRenames && typeof rawPrefs.categoryRenames === 'object') {
+    for (const [original, display] of Object.entries(
+      rawPrefs.categoryRenames as Record<string, unknown>,
+    )) {
+      const name = String(display ?? '').trim();
+      if (
+        (CATEGORIES as readonly string[]).includes(original) &&
+        name.length > 0 &&
+        name.length <= MAX_CATEGORY_NAME_LENGTH &&
+        CATEGORY_NAME_PATTERN.test(name)
+      ) {
+        categoryRenames[original] = name;
+      }
+    }
+  }
+
+  const allowedCategories = resolveCategoryNames({ customCategories, categoryRenames } as UserPreferences);
+
+  const expenses: SanitizedExpenseInput[] = [];
+  for (let i = 0; i < rawExpenses.length; i++) {
+    const item = rawExpenses[i] as Record<string, unknown>;
+    if (!item || typeof item !== 'object') {
+      return { valid: false, error: `Invalid expense entry at index ${i}.` };
+    }
+    const check = validateExpenseInput(
+      {
+        title: String(item.title ?? ''),
+        amount:
+          typeof item.amount === 'number' || typeof item.amount === 'string' ? item.amount : '',
+        currency: String(item.currency ?? ''),
+        exchangeRate:
+          typeof item.exchangeRate === 'number' || typeof item.exchangeRate === 'string'
+            ? item.exchangeRate
+            : 1,
+        category: String(item.category ?? ''),
+        date: String(item.date ?? ''),
+        notes: typeof item.notes === 'string' ? item.notes : '',
+        recurringId: typeof item.recurringId === 'string' ? item.recurringId : undefined,
+      },
+      allowedCategories,
+    );
+    if (!check.valid || !check.sanitized) {
+      return { valid: false, error: `Invalid expense entry at row ${i + 1}.` };
+    }
+    expenses.push(check.sanitized);
+  }
+
+  const budgets: SanitizedBudgetInput[] = [];
+  for (let i = 0; i < rawBudgets.length; i++) {
+    const item = rawBudgets[i] as Record<string, unknown>;
+    if (!item || typeof item !== 'object') {
+      return { valid: false, error: `Invalid budget entry at index ${i}.` };
+    }
+    const check = validateBudgetInput(
+      {
+        category: String(item.category ?? ''),
+        monthlyLimit:
+          typeof item.monthlyLimit === 'number' || typeof item.monthlyLimit === 'string'
+            ? item.monthlyLimit
+            : '',
+        alertThresholdPercent:
+          typeof item.alertThresholdPercent === 'number' ||
+          typeof item.alertThresholdPercent === 'string'
+            ? item.alertThresholdPercent
+            : 80,
+      },
+      allowedCategories,
+    );
+    if (!check.valid || !check.sanitized) {
+      return { valid: false, error: `Invalid budget entry at row ${i + 1}.` };
+    }
+    budgets.push(check.sanitized);
+  }
+
+  const recurringBills: SanitizedRecurringInput[] = [];
+  for (let i = 0; i < rawRecurring.length; i++) {
+    const item = rawRecurring[i] as Record<string, unknown>;
+    if (!item || typeof item !== 'object') {
+      return { valid: false, error: `Invalid recurring bill entry at index ${i}.` };
+    }
+    const check = validateRecurringInput(
+      {
+        title: String(item.title ?? ''),
+        amount:
+          typeof item.amount === 'number' || typeof item.amount === 'string' ? item.amount : '',
+        currency: String(item.currency ?? ''),
+        category: String(item.category ?? ''),
+        cadence: String(item.cadence ?? ''),
+        nextDueDate: String(item.nextDueDate ?? ''),
+        autoRemind: Boolean(item.autoRemind ?? true),
+        lastPaidDate: typeof item.lastPaidDate === 'string' ? item.lastPaidDate : '',
+      },
+      allowedCategories,
+    );
+    if (!check.valid || !check.sanitized) {
+      return { valid: false, error: `Invalid recurring bill entry at row ${i + 1}.` };
+    }
+    recurringBills.push(check.sanitized);
+  }
+
   return {
     valid: true,
     data: {
@@ -519,6 +583,8 @@ export function parseAndValidateBackup(
         baseCurrency,
         monthlyBudgetLimit,
         themePreference,
+        customCategories,
+        categoryRenames,
       },
       expenses,
       budgets,

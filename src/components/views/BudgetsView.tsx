@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertOctagon,
@@ -12,17 +12,41 @@ import {
 } from 'lucide-react';
 import { useLedger } from '../../contexts/LedgerContext';
 import { computeBudgetEvaluations, formatMonthLabel } from '../../lib/analytics';
+import { DEFAULT_CATEGORY_COLOR, resolveCategoryColor } from '../../lib/categories';
 import { formatCurrency } from '../../lib/currency';
 import { validateBudgetInput } from '../../lib/validation';
-import { CATEGORIES, CATEGORY_COLORS, ExpenseCategory } from '../../types/expense';
+import { ExpenseCategory } from '../../types/expense';
 
 interface BudgetsViewProps {
   activeMonthKey: string;
 }
 
 export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
-  const { expenses, budgets, preferences, saveBudget, removeBudget, updatePreferences, pushToast } =
-    useLedger();
+  const {
+    expenses,
+    budgets,
+    preferences,
+    saveBudget,
+    removeBudget,
+    updatePreferences,
+    pushToast,
+    categoryOptions,
+    categoryNames,
+  } = useLedger();
+
+  // Budgets already saved under a since-removed category stay editable.
+  const orphanedBudgetCategories = Array.from(
+    new Set(budgets.map((b) => b.category).filter((c) => !categoryNames.includes(c))),
+  );
+  const budgetCategoryOptions = [
+    ...categoryOptions,
+    ...orphanedBudgetCategories.map((name) => ({
+      name,
+      color: DEFAULT_CATEGORY_COLOR,
+      builtIn: false,
+      originalName: null,
+    })),
+  ];
 
   const [category, setCategory] = useState<ExpenseCategory>('Food & Dining');
   const [monthlyLimit, setMonthlyLimit] = useState('5000');
@@ -40,11 +64,15 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
     setOverallInput(String(preferences.monthlyBudgetLimit));
   }, [preferences.monthlyBudgetLimit]);
 
-  const evaluations = computeBudgetEvaluations(
-    expenses,
-    budgets,
-    activeMonthKey,
-    preferences.monthlyBudgetLimit,
+  const evaluations = useMemo(
+    () =>
+      computeBudgetEvaluations(
+        expenses,
+        budgets,
+        activeMonthKey,
+        preferences.monthlyBudgetLimit,
+      ),
+    [expenses, budgets, activeMonthKey, preferences.monthlyBudgetLimit],
   );
 
   const handleSaveOverall = async (e: React.FormEvent) => {
@@ -61,6 +89,7 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
         monthlyBudgetLimit: Math.round(num * 100) / 100,
         themePreference: preferences.themePreference,
       });
+      pushToast('success', 'Monthly cap saved.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to save monthly cap.');
     } finally {
@@ -70,11 +99,14 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
 
   const handleUpsertCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = validateBudgetInput({
-      category,
-      monthlyLimit,
-      alertThresholdPercent: threshold,
-    });
+    const res = validateBudgetInput(
+      {
+        category,
+        monthlyLimit,
+        alertThresholdPercent: threshold,
+      },
+      budgetCategoryOptions.map((c) => c.name),
+    );
     if (!res.valid || !res.sanitized) {
       const firstErr = Object.values(res.errors)[0] || 'Invalid budget values.';
       pushToast('error', firstErr);
@@ -99,11 +131,14 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
   };
 
   const handleSaveCardEdit = async (cat: ExpenseCategory, budgetId: string) => {
-    const res = validateBudgetInput({
-      category: cat,
-      monthlyLimit: editLimitVal,
-      alertThresholdPercent: editThresholdVal,
-    });
+    const res = validateBudgetInput(
+      {
+        category: cat,
+        monthlyLimit: editLimitVal,
+        alertThresholdPercent: editThresholdVal,
+      },
+      budgetCategoryOptions.map((c) => c.name),
+    );
     if (!res.valid || !res.sanitized) {
       const firstErr = Object.values(res.errors)[0] || 'Invalid budget values.';
       pushToast('error', firstErr);
@@ -269,9 +304,9 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
               onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
               className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
             >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
+              {budgetCategoryOptions.map((cat) => (
+                <option key={cat.name} value={cat.name}>
+                  {cat.name}
                 </option>
               ))}
             </select>
@@ -332,7 +367,9 @@ export function BudgetsView({ activeMonthKey }: BudgetsViewProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {evaluations.categories.map((item) => {
             const catColor =
-              item.category !== 'Overall' ? CATEGORY_COLORS[item.category] : '#2563EB';
+              item.category !== 'Overall'
+                ? resolveCategoryColor(item.category, preferences)
+                : '#2563EB';
             const isEditing = editingBudgetId === item.id;
             const isConfirmingDelete = confirmDeleteId === item.id;
 

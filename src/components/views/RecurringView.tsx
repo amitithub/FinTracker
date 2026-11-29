@@ -8,13 +8,13 @@ import { validateRecurringInput } from '../../lib/validation';
 import {
   BillCadence,
   CADENCES,
-  CATEGORIES,
   CURRENCIES,
   CurrencyCode,
   ExpenseCategory,
   MAX_TITLE_LENGTH,
   RecurringBill,
 } from '../../types/expense';
+import { DEFAULT_CATEGORY_COLOR } from '../../lib/categories';
 
 export function RecurringView() {
   const {
@@ -25,12 +25,33 @@ export function RecurringView() {
     payRecurringBill,
     removeRecurringBill,
     pushToast,
+    categoryOptions,
+    categoryNames,
   } = useLedger();
+
+  // Bills filed under a since-removed category must stay editable.
+  const orphanedBillCategories = Array.from(
+    new Set(recurringBills.map((b) => b.category).filter((c) => !categoryNames.includes(c))),
+  );
+  const billCategoryOptions = [
+    ...categoryOptions,
+    ...orphanedBillCategories.map((name) => ({
+      name,
+      color: DEFAULT_CATEGORY_COLOR,
+      builtIn: false,
+      originalName: null,
+    })),
+  ];
+
+  const defaultBillCategory =
+    categoryOptions.find((c) => c.originalName === 'Utilities')?.name ??
+    categoryOptions[0]?.name ??
+    'Other';
 
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>(preferences.baseCurrency);
-  const [category, setCategory] = useState<ExpenseCategory>('Utilities');
+  const [category, setCategory] = useState<ExpenseCategory>(defaultBillCategory);
   const [cadence, setCadence] = useState<BillCadence>('monthly');
   const [nextDueDate, setNextDueDate] = useState(getTodayDateStr());
   const [saving, setSaving] = useState(false);
@@ -56,15 +77,18 @@ export function RecurringView() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = validateRecurringInput({
-      title,
-      amount,
-      currency,
-      category,
-      cadence,
-      nextDueDate,
-      autoRemind: true,
-    });
+    const res = validateRecurringInput(
+      {
+        title,
+        amount,
+        currency,
+        category,
+        cadence,
+        nextDueDate,
+        autoRemind: true,
+      },
+      billCategoryOptions.map((c) => c.name),
+    );
     if (!res.valid || !res.sanitized) {
       const firstErr = Object.values(res.errors)[0] || 'Please check recurring bill fields.';
       pushToast('error', firstErr);
@@ -96,16 +120,19 @@ export function RecurringView() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingBill) return;
-    const res = validateRecurringInput({
-      title: editTitle,
-      amount: editAmount,
-      currency: editCurrency,
-      category: editCategory,
-      cadence: editCadence,
-      nextDueDate: editDueDate,
-      autoRemind: editingBill.autoRemind,
-      lastPaidDate: editingBill.lastPaidDate,
-    });
+    const res = validateRecurringInput(
+      {
+        title: editTitle,
+        amount: editAmount,
+        currency: editCurrency,
+        category: editCategory,
+        cadence: editCadence,
+        nextDueDate: editDueDate,
+        autoRemind: editingBill.autoRemind,
+        lastPaidDate: editingBill.lastPaidDate,
+      },
+      billCategoryOptions.map((c) => c.name),
+    );
     if (!res.valid || !res.sanitized) {
       const firstErr = Object.values(res.errors)[0] || 'Please check recurring bill fields.';
       pushToast('error', firstErr);
@@ -263,9 +290,9 @@ export function RecurringView() {
               onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
               className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
             >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              {billCategoryOptions.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
                 </option>
               ))}
             </select>
@@ -545,9 +572,9 @@ export function RecurringView() {
                     onChange={(e) => setEditCategory(e.target.value as ExpenseCategory)}
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
                   >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    {billCategoryOptions.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
                       </option>
                     ))}
                   </select>
