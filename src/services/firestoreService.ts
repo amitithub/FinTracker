@@ -107,7 +107,10 @@ export function describeFailureKind(kind: FirestoreFailureKind): string {
     case 'offline':
       return 'You appear to be offline. The change was saved on this device and will sync when you reconnect.';
     case 'permission':
-      return 'The cloud rejected this change. Please check your Firestore security rules.';
+      // The most common cause by far is that firestore.rules in the repo has not
+      // been deployed — linting it in CI does not publish it. Say so, because
+      // "check your rules" alone leaves the reader guessing.
+      return 'The cloud rejected this change. The deployed Firestore rules are usually the cause — run "npm run deploy:rules" to publish the current rules, then retry.';
     case 'missing-database':
       return 'Cloud storage is not set up for this project. The change was kept on this device only.';
     default:
