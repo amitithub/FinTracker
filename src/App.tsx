@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Moon,
   PiggyBank,
   Plus,
@@ -15,6 +16,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { AIExpenseAssistant } from './components/ai/AIExpenseAssistant';
 import { AuthScreen } from './components/AuthScreen';
 import { BackdropAtmosphere } from './components/BackdropAtmosphere';
 import { ExpenseModal } from './components/modals/ExpenseModal';
@@ -49,6 +51,7 @@ function LedgerShell() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
 
   if (loading) {
     return (
@@ -226,6 +229,14 @@ function LedgerShell() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAiChatOpen(true)}
+              aria-label="Open AI assistant"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white shadow-lg shadow-blue-500/30 transition-all hover:scale-105"
+            >
+              <MessageSquare className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={() => void toggleAppTheme()}
@@ -451,6 +462,59 @@ function LedgerShell() {
         onClose={() => setSettingsOpen(false)}
         onOpenImport={() => setImportModalOpen(true)}
       />
+
+      {/* AI Expense Assistant Modal */}
+      <AnimatePresence>
+        {aiChatOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            onClick={() => setAiChatOpen(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="relative w-full max-w-4xl h-[800px] bg-white dark:bg-slate-900 rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-950/20 dark:to-purple-950/20">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg">
+                    <MessageSquare className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                      FinTrack AI Assistant
+                    </h2>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                      Your intelligent expense analyzer
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiChatOpen(false)}
+                  aria-label="Close AI assistant"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Chat Content */}
+              <div className="flex-1 overflow-hidden">
+                <AIExpenseAssistant />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
