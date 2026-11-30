@@ -115,8 +115,9 @@ key.
 
 Two changes followed:
 
-- The production bundle is **no longer archived or attached to Releases** — source only. The bundle
-  is reproducible from source and is served from `gh-pages` anyway.
+- The production bundle is **no longer archived or attached to Releases** — in fact the workflow
+  publishes no Release or archive at all. The bundle is reproducible from source and is served from
+  `gh-pages` anyway.
 - A build step **fails the workflow** if `sk-or-v1-…` appears anywhere in `dist/`, so a key can never
   be published silently again.
 
@@ -153,8 +154,10 @@ deployment, and expect it to stay private.
 3. Remove the value from the build environment so the next deploy ships clean.
 4. Note that rewriting git history does **not** un-leak it — assume the key is compromised and rotate.
 
-Releases built by this workflow are source-only, so a released archive cannot contain a key. If that
-ever changes, the guard in `deploy.yml` will fail the build before it is published.
+The deploy workflow **publishes no Release or archive at all** — `scripts/checkpoint.sh` only creates
+the `gh-pages-backup` branch and a checkpoint tag, both of which hold source, never a built bundle. So
+there is no published artifact that could contain a key. `deploy.yml` additionally fails the build if
+a key is found in `dist/`.
 
 ## Verifying it works
 

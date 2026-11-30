@@ -104,53 +104,11 @@ jobs:
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
-      - name: Snapshot previous gh-pages & create GitHub Checkpoint Tag + Backup Archive
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # 1. Preserve the previous live gh-pages branch into gh-pages-backup before overwriting
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch origin gh-pages:refs/remotes/origin/gh-pages
-            git push origin refs/remotes/origin/gh-pages:refs/heads/gh-pages-backup --force
-            echo "Backed up previous live gh-pages commit to branch: gh-pages-backup"
-          fi
-
-          # 2. Create immutable checkpoint tag on this source commit
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          STAMP=$(date -u +%Y%m%d-%H%M%S)
-          CHECKPOINT_TAG="checkpoint-${STAMP}-${SHORT_SHA}"
-          echo "CHECKPOINT_TAG=${CHECKPOINT_TAG}" >> "$GITHUB_ENV"
-
-          git tag -a "$CHECKPOINT_TAG" -m "FinTrack verified checkpoint ${CHECKPOINT_TAG} (commit ${SHORT_SHA})"
-          git push origin "refs/tags/${CHECKPOINT_TAG}"
-
-          # 3. Package full source backup archive.
-          #
-          #    The production bundle is deliberately NOT archived or published.
-          #    Vite inlines every VITE_* value at build time, so dist/ contains
-          #    the OpenRouter API key in plain text — attaching it to a public
-          #    Release leaked the key. The bundle is reproducible from source
-          #    (npm ci && npm run build) and is served from gh-pages anyway.
-          mkdir -p /tmp/checkpoint-backup
-          git archive --format=tar.gz --prefix="fintrack-source-${CHECKPOINT_TAG}/" HEAD \
-            > "/tmp/checkpoint-backup/fintrack-source-${CHECKPOINT_TAG}.tar.gz"
-
-          # 4. Publish Release snapshot for one-click download or rollback reference
-          gh release create "$CHECKPOINT_TAG" \
-            "/tmp/checkpoint-backup/fintrack-source-${CHECKPOINT_TAG}.tar.gz" \
-            --title "Checkpoint ${CHECKPOINT_TAG}" \
-            --notes "Automated verified backup and rollback checkpoint for commit ${GITHUB_SHA}. Restore via Actions -> Restore FinTrack Checkpoint using tag '${CHECKPOINT_TAG}' or branch 'gh-pages-backup'. Contains source only; the built bundle is reproducible and is not published." \
-            || echo "::warning::Skipped GitHub Release creation; checkpoint tag and workflow artifact are still preserved."
-
-      - name: Upload 90-day Checkpoint Backup Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: checkpoint-${{ env.CHECKPOINT_TAG }}
-          path: /tmp/checkpoint-backup/
-          retention-days: 90
+      # Preserves the live site into gh-pages-backup and tags this source commit,
+      # which is what rollback.yml restores from. Publishes no Release or archive
+      # — see scripts/checkpoint.sh for why.
+      - name: Snapshot gh-pages & create checkpoint tag
+        run: bash scripts/checkpoint.sh
 
       # Publishes dist/ as a single orphan commit on gh-pages. Replaces
       # peaceiris/actions-gh-pages, which fails opaquely ("git failed with exit
