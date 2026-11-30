@@ -55,7 +55,7 @@ graph TB
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + Lucide Icons + Motion
 - **Cloud Sync & Auth**: Firebase Authentication (Email/Password + Google Sign-In) & Cloud Firestore (**Spark Free Tier**, zero paid plans)
-- **AI Assistant**: OpenRouter free-tier models for natural-language expense queries
+- **AI Assistant**: OpenRouter models — free tier first, escalating to the cheapest reliable paid model when the free tier is rate limited (`VITE_OPENROUTER_API_KEY`)
 - **Live Currency Conversion**: Open-source, keyless [Frankfurter ECB API](https://www.frankfurter.app/) with built-in offline fallback rates (9 currencies, default `INR`)
 - **Hosting & CI/CD**: Free GitHub Pages static deployment to the `gh-pages` branch via `.github/workflows/deploy.yml`
 - **Testing & Security Auditing**: Vitest + React Testing Library + ESLint (`@firebase/eslint-plugin-security-rules`)
@@ -120,7 +120,7 @@ flowchart TD
   - **Expenses**: Create, search/filter, edit (title, amount, currency/FX rate, category, date, notes), and delete with two-step confirmation
   - **Budgets**: Set or clear an overall monthly spending cap, create/upsert category limits, edit limits and alert percentages inline
   - **Recurring Bills**: Schedule weekly/monthly/yearly bills, log one-tap payments (`Pay & Log`), edit bill details, and delete schedules
-- **AI Expense Assistant**: Natural-language queries about your spending powered by OpenRouter free models (e.g., "What are my top spending categories?", "How much did I spend this month?")
+- **AI Expense Assistant**: Natural-language queries about your spending, opened from a floating button in the bottom-right corner. Runs on OpenRouter free models and escalates to the cheapest reliable paid model only when every free model is rate limited — so it keeps answering, though a share of questions do incur a small charge. See [`docs/05-ai-assistant.md`](docs/05-ai-assistant.md)
 - **Cross-Device Persistence & Historical Reports**: Real-time Firestore synchronization so mobile entries appear instantly on desktop; inspect any prior month, 3M, 6M, YTD, or All History
 - **Interactive Visualizations**: 6-month Spending Trend Line/Bar switcher, Monthly Spend Pace cumulative/daily line chart, live-filtered Reports line chart, and interactive category breakdown donut ring
 - **CSV & Excel Expense Import**: Upload `.csv`, `.tsv`, or Excel `.xlsx` files with automatic header detection, interactive column remapping, currency normalization, duplicate detection, and atomic batch saving
@@ -143,6 +143,28 @@ For detailed architecture, data flow, and deployment instructions, see [ARCHITEC
 
 ---
 
+## AI Assistant Setup
+
+The AI Expense Assistant needs one OpenRouter key:
+
+1. Create a key at <https://openrouter.ai/keys> — it starts with `sk-or-`.
+2. Add it to `.env` in the project root:
+
+   ```
+   VITE_OPENROUTER_API_KEY="sk-or-v1-..."
+   ```
+
+3. Restart `npm run dev` — Vite reads `.env` only at startup.
+
+Without a key the assistant still opens, but every question fails with HTTP 401.
+
+**Cost note.** The assistant tries free models first and escalates to the cheapest reliable paid model
+only when every free model is rate limited. OpenRouter's free tier is limited to roughly 20
+requests/minute, so in practice the paid fallback is reached on a meaningful share of questions.
+Individual queries cost a fraction of a cent. See [`docs/05-ai-assistant.md`](docs/05-ai-assistant.md).
+
+---
+
 ## Firebase Console Setup (Free Spark Plan)
 
 Before using cloud sync on your live GitHub Pages URL, complete these two free steps in the [Firebase Console](https://console.firebase.google.com/):
@@ -158,7 +180,7 @@ Before using cloud sync on your live GitHub Pages URL, complete these two free s
 
 ### Using AI Studio's GitHub Integration
 1. Use the **Save to GitHub** / GitHub sync control in your AI Studio toolbar to push this project to your `FinTracker` repository.
-2. Add your seven `VITE_FIREBASE_*` values under **Settings → Secrets and variables → Actions → Repository secrets** so Cloud Sync works on GitHub Pages without committing API keys.
+2. Add your seven `VITE_FIREBASE_*` values **and** `VITE_OPENROUTER_API_KEY` under **Settings → Secrets and variables → Actions → Repository secrets** so Cloud Sync and the AI Assistant work on GitHub Pages without committing API keys. The build prints a warning when the OpenRouter key is missing, because the failure is otherwise invisible until someone asks a question.
 3. Trigger or wait for the **Deploy FinTrack to GitHub Pages** workflow (`.github/workflows/deploy.yml`) to finish and create the `gh-pages` branch.
 4. Open **Settings → Pages → Build and deployment → Source**, choose **Deploy from a branch**, select **`gh-pages`** and folder **`/ (root)`**, then click **Save**; your site will go live at `https://<your-github-username>.github.io/FinTracker/`.
 

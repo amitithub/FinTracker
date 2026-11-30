@@ -9,11 +9,12 @@ interface Message {
   content: string;
 }
 
+// Keep this list short: each prompt is a tall tap target, and on a phone the
+// empty state shares the panel with the composer. Too many prompts push the
+// input + Send button below the fold.
 const EXAMPLE_QUESTIONS = [
   'What are my top spending categories?',
   'How much did I spend this month?',
-  'Show me my recent expenses',
-  'What is my average daily spending?',
 ];
 
 export function AIExpenseAssistant() {
@@ -70,7 +71,12 @@ export function AIExpenseAssistant() {
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900">
       {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-4">
+      <div
+        role="log"
+        aria-label="Chat messages"
+        aria-live="polite"
+        className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4"
+      >
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12">
             {/* Large AI Icon */}

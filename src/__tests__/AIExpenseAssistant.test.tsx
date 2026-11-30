@@ -46,6 +46,30 @@ describe('AIExpenseAssistant', () => {
     expect(screen.getByText(/how can i help you today/i)).toBeInTheDocument();
   });
 
+  it('offers exactly two example prompts so the composer stays in view', () => {
+    render(<AIExpenseAssistant />);
+
+    // The empty state must stay short enough that the input + Send button are
+    // never pushed out of the panel on a phone. Four stacked prompts (~56px
+    // each) overflowed the mobile panel and clipped the composer.
+    expect(screen.getByText(/try asking/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: /^(what|how|show)\b/i }),
+    ).toHaveLength(2);
+  });
+
+  it('keeps the composer outside the scrollable transcript so Send is always reachable', () => {
+    render(<AIExpenseAssistant />);
+
+    const transcript = screen.getByRole('log', { name: /chat messages/i });
+    const form = screen.getByPlaceholderText(/ask about your expenses/i).closest('form')!;
+
+    // The transcript must be allowed to shrink (min-h-0) and the composer must
+    // live outside it, otherwise the panel's overflow-hidden clips the form.
+    expect(transcript.className).toContain('min-h-0');
+    expect(transcript.contains(form)).toBe(false);
+  });
+
   it('shows a warning when the ledger is empty', () => {
     mockUseLedger.mockReturnValue({ expenses: [] } as any);
 

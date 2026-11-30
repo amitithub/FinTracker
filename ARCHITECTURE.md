@@ -33,7 +33,7 @@ FinTrack is a full-stack expense tracking application with offline-first capabil
                             ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                     EXTERNAL SERVICES                        │
-│  - OpenRouter AI (Free models for expense queries)          │
+│  - OpenRouter AI (Free models first, paid fallback)         │
 │  - Frankfurter API (Currency conversion - no key needed)    │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -90,9 +90,12 @@ FinTrack is a full-stack expense tracking application with offline-first capabil
 ### 4. AI Service Layer
 
 **OpenRouter Integration:**
-- Free-tier models (no cost)
+- Free-tier models tried first; escalates to the cheapest reliable paid model only when every free model is unavailable (retired or rate limited)
 - Natural-language expense queries
 - Context-aware responses based on user's actual data
+- `404`/`429`/`5xx` advance to the next model; `401`/`403`/`402` stop immediately since they fail identically for every model
+
+See [`docs/05-ai-assistant.md`](docs/05-ai-assistant.md) for the model tiers and cost behaviour.
 
 **How it works:**
 1. User asks a question (e.g., "What are my top spending categories?")
@@ -255,7 +258,9 @@ Local cache ensures app works even without internet connection.
 Firestore subscriptions keep all devices in sync automatically.
 
 ### 4. Free Tier Services
-All services use free tiers (Firebase Spark, OpenRouter free models, Frankfurter API).
+Firebase Spark and the Frankfurter API are free with no caveats. OpenRouter is free-first: the AI
+assistant prefers free models and only escalates to a paid one when every free model is rate limited,
+so it is *mostly* free rather than unconditionally free.
 
 ### 5. Type Safety
 TypeScript throughout ensures data consistency and catches errors early.

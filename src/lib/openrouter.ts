@@ -1,25 +1,69 @@
 /**
- * Custom error class for OpenRouter API errors
+ * Custom error class for OpenRouter API errors.
+ * `status` is the HTTP status when the provider rejected the request, and is
+ * left undefined for transport/model-availability failures.
  */
 export class OpenRouterError extends Error {
-  constructor(message: string) {
+  status?: number;
+
+  constructor(message: string, status?: number) {
     super(message);
     this.name = 'OpenRouterError';
+    this.status = status;
   }
 }
 
-// Free models from OpenRouter (tried in order)
+/**
+ * Map an HTTP failure onto a user-facing message.
+ *
+ * The raw provider body is deliberately never surfaced: OpenRouter replies to a
+ * rejected key with a terse `{"error":{"message":"Missing Authentication header"}}`
+ * that tells a user nothing about what to fix.
+ */
+function friendlyError(status: number): OpenRouterError {
+  if (status === 401 || status === 403) {
+    return new OpenRouterError(
+      'OpenRouter rejected the API key. Set a valid key (it starts with "sk-or-") as ' +
+        'VITE_OPENROUTER_API_KEY in your .env file. For the deployed site, add it under ' +
+        'GitHub -> Settings -> Secrets and variables -> Actions, then redeploy.',
+      status,
+    );
+  }
+  if (status === 429) {
+    return new OpenRouterError('Rate limit exceeded. Please wait a moment and try again.', status);
+  }
+  if (status === 402) {
+    return new OpenRouterError(
+      'This OpenRouter account has insufficient credits for the requested model.',
+      status,
+    );
+  }
+  return new OpenRouterError(
+    `OpenRouter request failed (HTTP ${status}). Please try again later.`,
+    status,
+  );
+}
+
+// Tier 1 — best available free models, tried in order of capability.
+//
+// OpenRouter retires model ids without notice, so keep this list verified
+// against https://openrouter.ai/api/v1/models. If every entry here fails we
+// fall through to LOW_COST_MODELS, which bills the account.
 const FREE_MODELS = [
-  'meta-llama/llama-3.1-8b-instruct:free',
-  'google/gemma-2-9b-it:free',
-  'mistralai/mistral-7b-instruct:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
 ];
 
-// Low-cost fallback models (if all free models fail)
+// Tier 2 — cheapest models that stay reliable, tried in ascending price.
+// Only reached when every free model is unavailable (retired, or rate limited).
+// Prices are USD per 1M tokens, verified against the OpenRouter models endpoint.
 const LOW_COST_MODELS = [
-  'meta-llama/llama-3.1-8b-instruct',
-  'google/gemma-2-9b-it',
-  'mistralai/mistral-7b-instruct',
+  'mistralai/mistral-nemo', // $0.029 in / $0.030 out
+  'meta-llama/llama-3.1-8b-instruct', // $0.050 in / $0.080 out
+  'mistralai/mistral-small-3.2-24b-instruct', // $0.075 in / $0.200 out, 256k ctx
 ];
 
 /**
@@ -60,35 +104,34 @@ async function tryModels(
         return { response, model };
       }
 
-      // If it's a 404 (model not available), try the next model
-      if (response.status === 404) {
+      // Retry the next model when this one is retired (404), transiently rate
+      // limited (429 — limits are per model, so a sibling may still be free), or
+      // the provider is briefly failing (5xx).
+      //
+      // Everything else is a request-level failure — a rejected key or an empty
+      // balance fails identically for every model — so retrying only delays the
+      // same error and, worse, can start billing.
+      if (response.status === 404 || response.status === 429 || response.status >= 500) {
+        lastError = friendlyError(response.status);
         continue;
       }
 
-      // For other errors, throw immediately
-      const errorText = await response.text();
-      throw new OpenRouterError(`OpenRouter API error: ${errorText}`);
+      throw friendlyError(response.status);
     } catch (err) {
-      // Store the error and try the next model
-      lastError = err instanceof Error ? err : new Error(String(err));
-
-      // If it's not an OpenRouterError, it's a network error - try next model
-      if (!(err instanceof OpenRouterError)) {
-        continue;
+      // An HTTP failure is terminal. A transport error is not, so fall through
+      // to the next model.
+      if (err instanceof OpenRouterError) {
+        throw err;
       }
-      throw err;
+      lastError = err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  // If all models failed, wrap the last error in OpenRouterError
-  if (lastError) {
-    if (lastError instanceof OpenRouterError) {
-      throw lastError;
-    }
-    throw new OpenRouterError(lastError.message);
-  }
-
-  throw new OpenRouterError('No available models found. Please try again later.');
+  throw lastError instanceof OpenRouterError
+    ? lastError
+    : new OpenRouterError(
+        lastError?.message || 'No available models found. Please try again later.',
+      );
 }
 
 /**
@@ -113,28 +156,16 @@ export async function queryOpenRouter(query: string, context: string): Promise<s
     response = result.response;
     usedModel = result.model;
   } catch (err) {
-    // If all free models fail, try low-cost models
-    try {
-      const result = await tryModels(LOW_COST_MODELS, query, context, apiKey);
-      response = result.response;
-      usedModel = result.model;
-    } catch (fallbackErr) {
-      throw fallbackErr;
-    }
-  }
-
-  if (!response.ok) {
-    const errorText = await response.text();
-
-    if (response.status === 429) {
-      throw new OpenRouterError('Rate limit exceeded. Please wait a moment and try again.');
+    // Only fall back to paid models when the free ones were merely unavailable.
+    // A rejected key or an empty balance fails the same way for every model, so
+    // retrying the paid list just delays an identical error.
+    if (err instanceof OpenRouterError && err.status && ![404, 429].includes(err.status) && err.status < 500) {
+      throw err;
     }
 
-    if (response.status === 401) {
-      throw new OpenRouterError('Invalid API key. Please check your OpenRouter API key configuration.');
-    }
-
-    throw new OpenRouterError(`OpenRouter API error: ${errorText}`);
+    const result = await tryModels(LOW_COST_MODELS, query, context, apiKey);
+    response = result.response;
+    usedModel = result.model;
   }
 
   const data = await response.json();

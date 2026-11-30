@@ -1,0 +1,107 @@
+# FinTrack — AI Expense Assistant
+
+Natural-language questions about your ledger ("How much did I spend this month?") answered by
+OpenRouter models. Implemented in `src/components/ai/AIExpenseAssistant.tsx` (UI),
+`src/lib/aiContextBuilder.ts` (ledger → prompt context), and `src/lib/openrouter.ts` (provider calls).
+
+## Where it lives
+
+The assistant is opened from a **floating action button, bottom-right** of the app shell
+(`src/App.tsx`), sitting above the mobile bottom nav. It is deliberately not in the header: it is a
+global, always-available tool rather than a per-view utility, and the header row is already tight on
+mobile.
+
+The panel is anchored to the bottom edge on phones and centred on desktop. On mobile it occupies
+`92dvh` so the composer is always reachable; the transcript — not the composer — is what scrolls
+when the conversation grows.
+
+## Configuration
+
+| Variable | Required | Where |
+|---|---|---|
+| `VITE_OPENROUTER_API_KEY` | Yes, for the assistant to answer | Local: `.env`. Deployed: **Settings → Secrets and variables → Actions** |
+
+Get a key at <https://openrouter.ai/keys> — it starts with `sk-or-`.
+
+Without it the assistant still opens, but every question fails with HTTP 401. `deploy.yml` prints a
+warning during the build when the secret is absent, because the failure is otherwise invisible until
+someone asks a question.
+
+## Model selection
+
+Two tiers, tried in order. Tier 1 is free; Tier 2 is only reached when **every** Tier 1 model is
+unavailable.
+
+**Tier 1 — best available free models** (`FREE_MODELS`), ordered by capability:
+
+| Model | Notes |
+|---|---|
+| `google/gemma-4-31b-it:free` | 31B, strongest general free option |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | 550B MoE, 1M context |
+| `nvidia/nemotron-3.5-super-vl:free` | 1M context |
+| `google/gemma-4-26b-a4b-it:free` | 26B MoE |
+| `nvidia/nemotron-3.5-lightning:free` | 1M context, low latency |
+
+**Tier 2 — cheapest reliable paid models** (`LOW_COST_MODELS`), ascending price. USD per 1M tokens:
+
+| Model | In | Out | Context |
+|---|---|---|---|
+| `mistralai/mistral-nemo` | $0.029 | $0.030 | 131k |
+| `meta-llama/llama-3.1-8b-instruct` | $0.050 | $0.080 | 131k |
+| `mistralai/mistral-small-3.2-24b-instruct` | $0.075 | $0.200 | 256k |
+
+The paid tier exists so a rate-limited request still gets answered. **This means normal use can incur
+charges** — see "Cost behaviour" below.
+
+> **Maintenance.** OpenRouter retires model ids without notice. A dead Tier 1 list is not a loud
+> failure: every request quietly falls through to the paid tier and starts billing. Re-verify ids
+> against `https://openrouter.ai/api/v1/models` when touching these lists.
+
+## Failure handling
+
+Each response status maps to one of three actions:
+
+| Status | Meaning | Action |
+|---|---|---|
+| `404` | Model retired or unavailable | Try the next model |
+| `429` | Rate limited (limits are **per model**) | Try the next model |
+| `5xx` | Provider fault | Try the next model |
+| `401` / `403` | Key rejected | **Stop** — fails identically for every model |
+| `402` | Out of credit | **Stop** — fails identically for every model |
+| other | Unexpected | **Stop** |
+
+Two rules follow from this and both are covered by tests in `src/__tests__/openrouter.test.ts`:
+
+- A paid model is only reached after every free model has been tried.
+- A per-model `429` must not push the request onto a paid model while free ones remain.
+
+Raw provider error bodies are never shown to the user. OpenRouter answers a bad key with a terse
+`{"error":{"message":"Missing Authentication header"}}`, which tells a user nothing about what to
+fix; that is mapped to an actionable message naming the variable to set.
+
+## Cost behaviour
+
+OpenRouter's free tier is rate limited hard — roughly **20 requests/minute shared across all `:free`
+models**. In measured use all five free models returned `429` and the request escalated to a paid
+model:
+
+```
+modelsTried:   gemma-4-31b → nemotron-ultra-550b → nemotron-super-vl
+               → gemma-4-26b-a4b → nemotron-lightning → mistral-nemo
+httpStatuses:  [429, 429, 429, 429, 429, 200]
+```
+
+So the paid fallback is **expected behaviour on a meaningful share of questions**, not a rare edge
+case. Individual queries cost a fraction of a cent at `mistral-nemo` rates, but it is not free. If
+that is unwanted, add credit to the account or drop `LOW_COST_MODELS` and surface the rate-limit
+message instead.
+
+## Verifying it works
+
+The assistant is the only feature that depends on an external paid-ish service, so a green test run
+does not prove it works. `src/__tests__/openrouter.test.ts` mocks `fetch` and can only assert request
+shape — it cannot know which models OpenRouter currently serves.
+
+Check it against the running app: start `npm run dev`, open the assistant, ask a question, and watch
+**DevTools → Network** filtered to `openrouter`. You should see the free models attempted in order,
+and a paid model only after they are exhausted.

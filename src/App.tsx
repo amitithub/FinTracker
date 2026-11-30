@@ -231,14 +231,6 @@ function LedgerShell() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setAiChatOpen(true)}
-              aria-label="Open AI assistant"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white shadow-lg shadow-blue-500/30 transition-all hover:scale-105"
-            >
-              <MessageSquare className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
               onClick={() => void toggleAppTheme()}
               aria-label="Toggle theme"
               className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -413,10 +405,23 @@ function LedgerShell() {
         </div>
       </nav>
 
+      {/* AI Assistant Floating Action Button — bottom-right, above the mobile
+          nav bar. A global, always-available tool belongs here rather than in
+          the cramped header utility row. */}
+      <button
+        type="button"
+        onClick={() => setAiChatOpen(true)}
+        aria-label="Open AI assistant"
+        style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
+        className="no-print fixed lg:!bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white shadow-xl shadow-blue-500/40 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+      >
+        <MessageSquare className="w-6 h-6" />
+      </button>
+
       {/* Toast Notifications */}
       <div
         aria-live="polite"
-        className="no-print fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"
+        className="no-print fixed bottom-40 lg:bottom-24 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"
       >
         <AnimatePresence>
           {toasts.map((t) => (
@@ -479,7 +484,7 @@ function LedgerShell() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '100%', opacity: 0 }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="relative w-full sm:max-w-4xl max-h-[60vh] sm:max-h-[800px] sm:h-[800px] bg-white dark:bg-slate-900 sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col overflow-hidden"
+              className="relative w-full sm:max-w-4xl h-[92dvh] max-h-[92dvh] sm:h-[800px] sm:max-h-[85vh] bg-white dark:bg-slate-900 sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}

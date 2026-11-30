@@ -277,4 +277,23 @@ describe('FinTrack interactive flows, theme switching, CRUD operations, charts &
     expect(screen.getByRole('button', { name: /Reload FinTrack/i })).toBeInTheDocument();
     consoleErrSpy.mockRestore();
   });
+
+  it('exposes the AI assistant as a floating bottom-right action, not a header utility', async () => {
+    localStorage.setItem('fintrack-demo-mode', 'true');
+    render(<App />);
+
+    const fab = await screen.findByRole('button', { name: /open ai assistant/i });
+
+    // Floating = position:fixed against the viewport. Without this the button
+    // scrolls away with the header and stops being reachable mid-page.
+    expect(fab.className).toMatch(/\bfixed\b/);
+    expect(fab.className).toMatch(/\bright-4\b/);
+
+    // Must clear the mobile nav bar, which grows by the device safe-area inset.
+    // Asserted on the raw style attribute because jsdom drops env() from the
+    // parsed CSSStyleDeclaration.
+    const styleAttr = fab.getAttribute('style') ?? '';
+    expect(styleAttr).toContain('calc(5rem');
+    expect(styleAttr).toContain('env(safe-area-inset-bottom');
+  });
 });

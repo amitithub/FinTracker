@@ -24,28 +24,52 @@ describe('queryOpenRouter', () => {
     await expect(queryOpenRouter('test query', 'context')).rejects.toThrow('Network error');
   });
 
-  it('throws OpenRouterError on rate limit (429)', async () => {
+  it('throws OpenRouterError on rate limit (429) without leaking the raw body', async () => {
     vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key');
     vi.mocked(global.fetch).mockResolvedValue({
       ok: false,
       status: 429,
-      text: () => Promise.resolve('Rate limit exceeded'),
+      text: () => Promise.resolve('{"error":{"message":"Rate limit exceeded","code":429}}'),
     } as Response);
 
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow(OpenRouterError);
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow('Rate limit exceeded');
+    const err = (await queryOpenRouter('test query', 'context').catch((e) => e)) as Error;
+
+    expect(err).toBeInstanceOf(OpenRouterError);
+    expect(err.message).toMatch(/rate limit/i);
+    expect(err.message).not.toContain('{"error"');
   });
 
-  it('throws OpenRouterError on unauthorized (401)', async () => {
-    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key');
+  it('throws OpenRouterError on unauthorized (401) with an actionable message', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'placeholder-not-a-real-key');
     vi.mocked(global.fetch).mockResolvedValue({
       ok: false,
       status: 401,
-      text: () => Promise.resolve('Invalid API key'),
+      // The real body OpenRouter returns for a non "sk-or-..." key.
+      text: () =>
+        Promise.resolve('{"error":{"message":"Missing Authentication header","code":401}}'),
     } as Response);
 
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow(OpenRouterError);
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow('Invalid API key');
+    const err = (await queryOpenRouter('test query', 'context').catch((e) => e)) as Error;
+
+    expect(err).toBeInstanceOf(OpenRouterError);
+    expect(err.message).toMatch(/api key/i);
+    // The raw provider body must never reach the user.
+    expect(err.message).not.toContain('Missing Authentication header');
+  });
+
+  it('does not retry every model when the API key is rejected', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'placeholder-not-a-real-key');
+    vi.mocked(global.fetch).mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: () => Promise.resolve('{"error":{"message":"Missing Authentication header","code":401}}'),
+    } as Response);
+
+    await queryOpenRouter('test query', 'context').catch(() => {});
+
+    // A rejected key fails identically for every model, so falling through the
+    // free + paid model lists just burns time before showing the same error.
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('returns AI response on success', async () => {
@@ -78,7 +102,7 @@ describe('queryOpenRouter', () => {
     );
   });
 
-  it('uses llama-3.1-8b-instruct:free model by default', async () => {
+  it('prefers a free model and never silently spends on a paid one', async () => {
     vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key');
     vi.mocked(global.fetch).mockResolvedValue({
       ok: true,
@@ -90,12 +114,66 @@ describe('queryOpenRouter', () => {
 
     await queryOpenRouter('query', 'context');
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        body: expect.stringContaining('meta-llama/llama-3.1-8b-instruct:free'),
-      })
-    );
+    const firstBody = JSON.parse(vi.mocked(global.fetch).mock.calls[0][1]?.body as string);
+
+    // The default model must be a :free one. Pointing the first choice at a paid
+    // model quietly bills the user on every question.
+    expect(firstBody.model).toMatch(/:free$/);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to a paid model only after every free model is unavailable', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key');
+    // Keyed off the requested model rather than a call count, so editing the
+    // model lists doesn't silently turn this into a different test.
+    vi.mocked(global.fetch).mockImplementation((_url, init) => {
+      const model = JSON.parse((init?.body as string) ?? '{}').model ?? '';
+      if (/:free$/.test(model)) {
+        return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') } as Response);
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ choices: [{ message: { content: 'paid response' } }] }),
+      } as Response);
+    });
+
+    const result = await queryOpenRouter('query', 'context');
+
+    expect(result).toBe('paid response');
+    const calledModels = vi
+      .mocked(global.fetch)
+      .mock.calls.map(([, init]) => JSON.parse((init?.body as string) ?? '{}').model as string);
+    // Every free model must be exhausted before any paid one is touched.
+    expect(calledModels.filter((m) => /:free$/.test(m)).length).toBeGreaterThan(0);
+    expect(calledModels.slice(0, -1).every((m) => /:free$/.test(m))).toBe(true);
+    expect(calledModels[calledModels.length - 1]).not.toMatch(/:free$/);
+  });
+
+  it('tries the next free model when one is rate limited, without spending', async () => {
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'test-key');
+    vi.mocked(global.fetch).mockImplementation((_url, init) => {
+      const model = JSON.parse((init?.body as string) ?? '{}').model ?? '';
+      if (model === 'google/gemma-4-31b-it:free') {
+        return Promise.resolve({
+          ok: false,
+          status: 429,
+          text: () => Promise.resolve('{"error":{"message":"rate limited","code":429}}'),
+        } as Response);
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ choices: [{ message: { content: 'free response' } }] }),
+      } as Response);
+    });
+
+    const result = await queryOpenRouter('query', 'context');
+
+    expect(result).toBe('free response');
+    const calledModels = vi
+      .mocked(global.fetch)
+      .mock.calls.map(([, init]) => JSON.parse((init?.body as string) ?? '{}').model as string);
+    // A per-model rate limit must not push the request onto a paid model.
+    expect(calledModels.every((m) => /:free$/.test(m))).toBe(true);
   });
 
   it('includes expense context in request body', async () => {

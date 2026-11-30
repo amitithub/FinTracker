@@ -24,9 +24,14 @@ Start at the root [`README.md`](../README.md) for full setup, Firebase console s
 
 - See [`03-implementation-plan.md`](03-implementation-plan.md) for the original phased plan and remaining work.
 
-## 4. Fix Log
+## 4. Fix Logs
 
-- See [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) for a chronological log of every fix applied, verified, and why it matters.
+- [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) — expense save/delete hangs, edit rollback, and the related CRUD fixes.
+- [`06-fix-log-2026-12-01.md`](06-fix-log-2026-12-01.md) — AI assistant: mobile layout, floating trigger, 401 handling, and the dead model lists that were silently billing.
+
+## 5. AI Assistant
+
+- See [`05-ai-assistant.md`](05-ai-assistant.md) for the model tiers, the free → paid escalation, failure handling, and cost behaviour.
 
 ## Documentation files
 
@@ -36,9 +41,13 @@ Start at the root [`README.md`](../README.md) for full setup, Firebase console s
 | `docs/01-architecture-blueprint.md` | Architecture diagram and component wiring. |
 | `docs/02-security-spec.md` | Security invariants & Dirty Dozen rule audit cases. |
 | `docs/03-implementation-plan.md` | Original phased implementation plan. |
-| `docs/04-fix-log-2026-11-30.md` | Chronological log of fixes applied; verified vs. still open. |
+| `docs/04-fix-log-2026-11-30.md` | Fix log — expense save/delete hangs and CRUD fixes. |
+| `docs/05-ai-assistant.md` | AI assistant — model tiers, escalation, cost behaviour. |
+| `docs/06-fix-log-2026-12-01.md` | Fix log — AI assistant layout, trigger, and provider errors. |
 | `docs/views.png` | Overview shell screenshot — KPIs, trend, donut, spend pace. |
 | `docs/Sample Demo Screenshots.png` | Sample demo data screenshot — categories, backup/restore. |
+| `docs/Mobile_view.jpg` | AI assistant on a phone — composer visible above the nav. |
+| `docs/desktop_view.png` | AI assistant on desktop. |
 
 ## Other relevant files
 

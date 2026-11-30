@@ -209,6 +209,14 @@ describe('FinTrack Core Product Use Cases', () => {
     await waitFor(() => {
       expect(screen.queryByText('Reporting Preferences')).not.toBeInTheDocument();
     });
+
+    // The dashboard renders one month at a time. The restored expense is dated
+    // 2026-11, so switch the month selector to it. Asserting straight after the
+    // restore only passed while the wall clock happened to read November, and
+    // this broke on the first of the next month.
+    fireEvent.change(screen.getByLabelText(/Select reporting month/i), {
+      target: { value: '2026-11' },
+    });
     expect(await screen.findByText('Restored Train Ticket')).toBeInTheDocument();
   });
 
