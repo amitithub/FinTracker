@@ -1,56 +1,68 @@
 # FinTrack — Documentation Index
 
-Numbered in reading order: what the app is → how to rebuild it → its security
-contract → its current state.
+Numbered in reading order: what the app is → how to rebuild it → what you need to know.
 
-| # | Document | Read it when you want to… |
-|---|---|---|
-| — | [`../README.md`](../README.md) | Set the app up, deploy it, or find a quick feature overview. **Start here.** |
-| 01 | [architecture-blueprint.md](01-architecture-blueprint.md) | Rebuild FinTrack from an empty repo, or understand the intended architecture. Copy-ready spec written for an AI coding agent. |
-| 02 | [security-spec.md](02-security-spec.md) | Review the security invariants and the red-team audit cases the rules must satisfy. |
-| 03 | [implementation-plan.md](03-implementation-plan.md) | See the original phased implementation plan and its objectives. |
-| 04 | [fix-log-2026-11-30.md](04-fix-log-2026-11-30.md) | Understand a specific bug's root cause, or check what is verified vs. still open. Most recent work. |
+## 0. Overview & Screenshots
 
-## Where things live in the code
+User-facing screenshots and setup instructions live in the root [`README.md`](../README.md):
 
-| Path | Role |
+- **Figure 1 — Overview shell:** KPI strip, budget alert banner, 6-month spending trend (line/bar switcher), category breakdown donut ring, spend pace chart (`docs/views.png`).
+- **Figure 2 — Sample demo data:** recurring bills, category breakdown with percentages/amounts, category filter, CSV/JSON backup & restore entry points (`docs/Sample Demo Screenshots.png`).
+
+Start at the root [`README.md`](../README.md) for full setup, Firebase console steps, and GitHub Pages deployment instructions.
+
+## 1. Architecture
+
+- **Architecture overview & component wiring** — see [`01-architecture-blueprint.md`](01-architecture-blueprint.md).
+- **Mermaid diagram** is embedded in the root [`README.md`](../README.md#architecture) showing Auth → LedgerContext → Firestore owner-scoped paths → UI views/charts → backup/import round-trip.
+
+## 2. Security
+
+- See [`02-security-spec.md`](02-security-spec.md) for the full security invariants and Dirty Dozen rule audit cases.
+
+## 3. Implementation Plan
+
+- See [`03-implementation-plan.md`](03-implementation-plan.md) for the original phased plan and remaining work.
+
+## 4. Fix Log
+
+- See [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) for a chronological log of every fix applied, verified, and why it matters.
+
+## Documentation files
+
+| File | Purpose |
 |---|---|
-| `src/lib/categories.ts` | **Single source of truth** for the category list — built-ins (renamed in place) plus user-defined ones. Every dropdown reads from here. |
-| `src/lib/localStorageData.ts` | Demo-mode persistence **and** the owner-scoped cloud cache. |
-| `src/lib/validation.ts` | Payload validation. Category checks take an optional allow-list, since categories are user-extensible. |
-| `src/services/firestoreService.ts` | All Firestore reads/writes, plus error classification. |
-| `src/contexts/LedgerContext.tsx` | Ledger state, optimistic updates, sync subscriptions, category mutations. |
-| `firestore.rules` | Zero-trust owner-scoped rules. Category validation is shape-based, not a fixed list. |
+| `docs/README.md` | Documentation index — start here. |
+| `docs/01-architecture-blueprint.md` | Architecture diagram and component wiring. |
+| `docs/02-security-spec.md` | Security invariants & Dirty Dozen rule audit cases. |
+| `docs/03-implementation-plan.md` | Original phased implementation plan. |
+| `docs/04-fix-log-2026-11-30.md` | Chronological log of fixes applied; verified vs. still open. |
+| `docs/views.png` | Overview shell screenshot — KPIs, trend, donut, spend pace. |
+| `docs/Sample Demo Screenshots.png` | Sample demo data screenshot — categories, backup/restore. |
 
-## Running the checks
+## Other relevant files
 
-```bash
-npm run dev          # dev server on :3000
-npm run lint         # tsc --noEmit
-npm test             # unit + component tests
-npm run lint:rules   # lint firestore.rules
-```
-
-Security-rules tests need the emulator (a Java process), so they are **not** part
-of `npm test`:
-
-```bash
-npm run emulators    # terminal 1 → 127.0.0.1:8080  (locates a JDK itself)
-npm run test:rules   # terminal 2
-```
-
-Deploying the rules (required for cloud storage of custom categories):
-
-```bash
-npm run deploy:rules
-```
-
-## Notes for contributors
-
-- **`.env` must never be committed.** It is covered by `.gitignore` (`.env*`),
-  with `!.env.example` re-including the placeholder file.
-- `npm run lint` piped to `head` masks its exit code — use `${PIPESTATUS[0]}`.
-- A unit test whose mock resolves instantly cannot catch a hang. When testing
-  timeouts, make the mock never settle.
-- When a client write is queued while offline, Firestore neither resolves nor
-  rejects it — any `await` on such a write needs a bound.
+- `.gitignore` / `.claude/` — project-specific ignores and plugin settings.
+- `firebase.json` / `.firebaserc` — Firebase project configuration (`intrepid-signal-388214`) and emulator ports.
+- `firebase.json` + `scripts/emulators.mjs` — Firestore emulator startup (`npm run emulators`).
+- `firebase.json` + `.firebaserc` — project ID `intrepid-signal-388214`; rules at `firestore.rules`.
+- `scripts/emulators.mjs` — starts the Firestore emulator (JDK 25 from Android Studio, auto-located).
+- `package.json` / `package-lock.json` / `bun.lock` — project dependencies (no Firebase CLI installed; emulator launched manually).
+- `src/lib/firebase.ts` — SDK init, `enableIndexedDbPersistence`, `testFirestoreConnection()` gated, `clean()` trimming.
+- `src/services/firestoreService.ts` — owner-scoped Firestore queries, writes & atomic batches.
+- `src/contexts/LedgerContext.tsx` — ledger state, persistence, subscription, category cascade.
+- `src/lib/localStorageData.ts` — demo persistence + owner-scoped cloud cache.
+- `src/lib/categories.ts` — single source of truth for the category list; built-ins renamed in place + customs.
+- `src/lib/validation.ts` — payload validation with optional allow-list (accepts custom/renamed categories).
+- `src/lib/export.ts` — `generateBackupJson` + `parseAndValidateBackup`.
+- `src/lib/firebase.ts` — SDK init, `enableIndexedDbPersistence`, gated `testFirestoreConnection()`, `clean()` trimming.
+- `src/components/modals/ExpenseModal.tsx` — create/edit expense, bounded-wait on cloud writes, bounded-wait on delete.
+- `src/components/modals/SettingsModal.tsx` — Manage Categories + cap/theme/backup/restore.
+- `src/components/views/OverviewView.tsx` — KPI strip, line/bar/donut charts, burn pace & activity.
+- `src/components/views/BudgetsView.tsx` — overall cap & per-category budgets.
+- `src/components/views/RecurringView.tsx` — recurring bills + add/edit.
+- `src/components/views/ReportsView.tsx` — category/date period filter, backup JSON, CSV export.
+- `src/components/charts/CategoryDonutChart.tsx` — donut chart with category names, 7-item cap, rename-aware coloring.
+- `src/lib/categories.ts` — single source of truth: built-ins (renamed in place) + customs.
+- `src/lib/localStorageData.ts` — demo persistence + owner-scoped cloud cache.
+- `src/contexts/LedgerContext.tsx` — ledger state, sync, persistence, category mutations.
