@@ -4,18 +4,15 @@ Numbered in reading order: what the app is → how to rebuild it → what you ne
 
 ## 0. Overview & Screenshots
 
-User-facing screenshots and setup instructions live in the root [`README.md`](../README.md):
+Setup, features, and screenshots live in the root [`README.md`](../README.md). Additional screenshots
+are in `screenshots/` — overview shell, sample demo data, and the AI assistant on desktop and mobile.
 
-- **Figure 1 — Overview shell:** KPI strip, budget alert banner, 6-month spending trend (line/bar switcher), category breakdown donut ring, spend pace chart (`screenshots/overview-shell.png`).
-- **Figure 2 — Sample demo data:** recurring bills, category breakdown with percentages/amounts, category filter, CSV/JSON backup & restore entry points (`screenshots/sample-demo-data.png`).
-- **Figure 3 — AI Assistant:** desktop and mobile (`screenshots/ai-assistant.png`, `screenshots/ai-assistant-mobile.jpg`).
-
-Start at the root [`README.md`](../README.md) for full setup, Firebase console steps, and GitHub Pages deployment instructions.
+Start at the root [`README.md`](../README.md) for setup, Firebase console steps, and GitHub Pages
+deployment instructions.
 
 ## 1. Architecture
 
-- **Architecture overview & component wiring** — see [`01-architecture-blueprint.md`](01-architecture-blueprint.md).
-- **Mermaid diagram** is embedded in the root [`README.md`](../README.md#architecture) showing Auth → LedgerContext → Firestore owner-scoped paths → UI views/charts → backup/import round-trip.
+- **Architecture overview & component wiring** — see [`01-architecture-blueprint.md`](01-architecture-blueprint.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## 2. Security
 
@@ -28,7 +25,7 @@ Start at the root [`README.md`](../README.md) for full setup, Firebase console s
 ## 4. Fix Logs
 
 - [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) — expense save/delete hangs, edit rollback, and the related CRUD fixes.
-- [`06-fix-log-2026-12-01.md`](06-fix-log-2026-12-01.md) — AI assistant: mobile layout, floating trigger, 401 handling, and the dead model lists that were silently billing.
+- [`06-fix-log-2026-12-01.md`](06-fix-log-2026-12-01.md) — AI assistant: mobile layout, floating trigger, provider errors, the key leak, and the switch to visitor-supplied keys.
 
 ## 5. AI Assistant
 
