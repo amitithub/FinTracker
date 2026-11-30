@@ -1,0 +1,97 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { AIExpenseAssistant } from '../components/ai/AIExpenseAssistant';
+import { useLedger } from '../contexts/LedgerContext';
+import { queryOpenRouter, OpenRouterError } from '../lib/openrouter';
+import { buildExpenseContext } from '../lib/aiContextBuilder';
+import { Expense } from '../types/expense';
+
+vi.mock('../contexts/LedgerContext');
+vi.mock('../lib/openrouter');
+vi.mock('../lib/aiContextBuilder');
+
+const mockUseLedger = vi.mocked(useLedger);
+const mockQueryOpenRouter = vi.mocked(queryOpenRouter);
+const mockBuildExpenseContext = vi.mocked(buildExpenseContext);
+
+const mockExpenses: Expense[] = [
+  {
+    id: 'exp_1',
+    ownerId: 'user_1',
+    title: 'Lunch',
+    amount: 200,
+    currency: 'INR',
+    exchangeRate: 1,
+    convertedAmount: 200,
+    category: 'Food & Dining',
+    date: '2024-01-10',
+    monthKey: '2024-01',
+    notes: '',
+  },
+];
+
+describe('AIExpenseAssistant', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseLedger.mockReturnValue({
+      expenses: mockExpenses,
+    } as any);
+    mockBuildExpenseContext.mockReturnValue('Mocked context');
+  });
+
+  it('renders the chat input and welcome message', () => {
+    render(<AIExpenseAssistant />);
+
+    expect(screen.getByPlaceholderText(/ask about your expenses/i)).toBeInTheDocument();
+    expect(screen.getByText(/how can i help you today/i)).toBeInTheDocument();
+  });
+
+  it('shows a warning when the ledger is empty', () => {
+    mockUseLedger.mockReturnValue({ expenses: [] } as any);
+
+    render(<AIExpenseAssistant />);
+
+    expect(screen.getByText(/no expenses recorded/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/ask about your expenses/i)).not.toBeInTheDocument();
+  });
+
+  it('displays an error message if the API call fails', async () => {
+    mockQueryOpenRouter.mockRejectedValue(new Error('OpenRouter API key not configured'));
+
+    render(<AIExpenseAssistant />);
+
+    const input = screen.getByPlaceholderText(/ask about your expenses/i);
+    const form = input.closest('form')!;
+
+    fireEvent.change(input, { target: { value: 'What is my total?' } });
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(screen.getByText(/OpenRouter API key not configured/i)).toBeInTheDocument();
+    });
+  });
+
+  it('submits a query, shows loading state, and displays the AI response', async () => {
+    mockQueryOpenRouter.mockResolvedValue('Your total spending is 200 INR');
+
+    render(<AIExpenseAssistant />);
+
+    const input = screen.getByPlaceholderText(/ask about your expenses/i);
+    const form = input.closest('form')!;
+
+    fireEvent.change(input, { target: { value: 'What is my total?' } });
+    fireEvent.submit(form);
+
+    // Check loading state
+    expect(screen.getByText(/thinking/i)).toBeInTheDocument();
+
+    // Wait for response
+    await waitFor(() => {
+      expect(screen.getByText('Your total spending is 200 INR')).toBeInTheDocument();
+    });
+
+    // Verify mocks were called correctly
+    expect(mockBuildExpenseContext).toHaveBeenCalledWith(mockExpenses);
+    expect(mockQueryOpenRouter).toHaveBeenCalledWith('What is my total?', 'Mocked context');
+  });
+});
