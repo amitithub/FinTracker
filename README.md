@@ -2,9 +2,24 @@
 
 FinTrack is an MIT-licensed, zero-cost personal and household expense tracker built with React, TypeScript, Vite, Tailwind CSS v4, Motion, and the Firebase Spark Free Tier. Host it for free on **GitHub Pages** and access all your expense history, interactive spending reports, category budgets, multi-currency conversions (default **INR ₹**), and recurring bills seamlessly from any mobile or desktop browser.
 
+> **Sample Preview Mode** works out of the box — no Firebase credentials required. A 6-month sample ledger loads locally so you can explore the charts, budgets, filters, and backup/restore flows immediately.
+
+---
+
+## Screenshots
+
+**Figure 1.** Overview shell — KPI strip, budget alert banner, 6-month spending trend (line/bar switcher), category breakdown donut ring, and spend pace chart.
+
+![Overview](docs/views.png)
+
+**Figure 2.** Sample demo data loaded — recurring bills, 6-month category breakdown with percentages and amounts, category filter (Housing / Food & Dining / Utilities / Subscriptions / Transport), and CSV/JSON backup & restore entry points.
+
+![Sample Demo Screenshots](docs/Sample%20Screenshots.png)
+
 ---
 
 ## Free & Open-Source Stack
+
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + Lucide Icons + Motion
 - **Cloud Sync & Auth**: Firebase Authentication (Email/Password + Google Sign-In) & Cloud Firestore (**Spark Free Tier**, zero paid plans)
 - **Live Currency Conversion**: Open-source, keyless [Frankfurter ECB API](https://www.frankfurter.app/) with built-in offline fallback rates (9 currencies, default `INR`)
@@ -13,16 +28,56 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart TD
+    %% User & Auth
+    U[User] -->|sign in / out| A[Firebase Auth<br/>Email/Password + Google]
+    A -->|UID + claims| L[LedgerContext<br/>React Context provider]
+
+    %% Firestore owner-scoped paths
+    A -.->|owner-scoped| F[(Cloud Firestore<br/>Spark Free Tier)]
+    F -->|users/{uid}/expenses| E[Expense CRUD<br/>add / edit / remove]
+    F -->|users/{uid}/budgets| B[Budget CRUD<br/>cap + per-category limits]
+    F -->|users/{uid}/recurring| R[Recurring Bills<br/>schedule + pay & log]
+    F -->|users/{uid}/profile/preferences| P[Preferences<br/>currency / theme / cap]
+
+    %% Context → UI
+    L -->|expenses, budgets,<br/>recurringBills, preferences| O[Views<br/>Overview / Reports /<br/>Budgets / Recurring]
+    L -->|sample ledger<br/>localStorage| D[Demo / Preview Mode<br/>6-month offline sample]
+
+    %% Charts & Modals
+    O -->|filtered data| C1[SpendingTrendChart<br/>line / bar / labels]
+    O -->|filtered data| C2[DailySpendLineChart<br/>cumulative / daily / period]
+    O -->|filtered data| C3[CategoryDonutChart<br/>donut ring + bars]
+    O --> M1[ExpenseModal<br/>create / edit / delete]
+    O --> M2[SettingsModal<br/>backup / import / settings]
+
+    %% Backup & Import
+    M2 -->|JSON backup / restore| F
+    M2 -->|CSV / Excel import| F
+    style A fill:#ffb703,color:#fff
+    style F fill:#2ec4b6,color:#fff
+    style L fill:#03045e,color:#fff
+    style O fill:#48cae4,color:#fff
+```
+
+**Data flow:** A user authenticates via Firebase Auth, which resolves their `uid`. `LedgerContext` subscribes to owner-scoped Firestore paths (`users/{uid}/expenses`, `budgets`, `recurring`, `preferences`) and exposes them to the UI views. Charts consume the filtered ledger and render SVG line/bar/donut visualizations. `ExpenseModal` handles create/edit/delete with optimistic updates and rollback. `SettingsModal` owns JSON backup/restore and CSV/Excel import, written to Firestore in batches.
+
+---
+
 ## Key Features
+
 - **Full CRUD Across All Entries**:
   - **Expenses**: Create, search/filter, edit (title, amount, currency/FX rate, category, date, notes), and delete with two-step confirmation from Overview, Reports, or inside the expense modal.
   - **Budgets**: Set or clear an overall monthly spending cap, create/upsert category limits, edit limits and alert percentages inline on budget cards, and delete category limits safely.
   - **Recurring Bills**: Schedule weekly/monthly/yearly bills, log one-tap payments (`Pay & Log` atomically creates an expense and advances the due date), edit bill details, and delete schedules.
 - **Cross-Device Persistence & Historical Reports**: Real-time Firestore synchronization so mobile entries appear instantly on desktop; inspect any prior month, 3M, 6M, YTD, or All History.
 - **Interactive Visualizations & Line Charts**: Interactive 6-month Spending Trend Line/Bar switcher with direct currency data labels, a Monthly Spend Pace cumulative/daily line chart, and a live-filtered Reports line chart paired with an interactive category breakdown donut ring.
-- **CSV & Excel Expense Import**: Upload `.csv`, `.xlsx`, or bank SpreadsheetML `.xls` files with automatic header detection, interactive column mapping, currency normalization, duplicate detection, invalid row reporting, and atomic batch saving.
+- **CSV & Excel Expense Import**: Upload `.csv`, `.tsv`, or Excel `.xlsx` / SpreadsheetML `.xls` files with automatic header detection, interactive column remapping, currency normalization, duplicate detection, invalid row reporting, and atomic batch saving.
 - **Advanced Filtering, Backups & Exports**: Filter reports via dropdowns for category, date/period (quick ranges, specific month, exact calendar date, or custom range), description search, currency, amount bounds, and sort order. Export RFC-4180 CSVs (formula-injection safe), print-ready PDFs, or take and restore full JSON ledger backups.
-- **Automated GitHub Checkpoints & 1-Click Rollback**: Every publish creates a verified source & `dist` archive backup, an annotated Git checkpoint tag (`checkpoint-...`), a GitHub Release snapshot, and a `gh-pages-backup` branch—recoverable via GitHub Actions (`Restore FinTrack Checkpoint`) or `npm run checkpoint`.
+- **Automated GitHub Checkpoints & Rollback**: Every publish creates a verified source & `dist` archive backup, an annotated Git checkpoint tag (`checkpoint-...`), a GitHub Release snapshot, and a `gh-pages-backup` branch—recoverable via GitHub Actions (`Restore FinTrack Checkpoint`) or `npm run checkpoint`.
 - **AI Agent Blueprint (`docs/01-architecture-blueprint.md`)**: Complete, copy-ready architectural specification and prompt enabling any AI coding agent to recreate FinTrack from scratch.
 - **Light & Dark Modes**: Accessible high-contrast fintech design with frosted-glass surfaces, translucent architectural backdrop, and synchronized light/dark/system persistence.
 - **Email & Google Authentication + Sample Preview**: Sign up/sign in with verified Email & Password (including password reset) or Google Sign-In, or explore offline via the 6-month Sample Ledger.
@@ -102,12 +157,13 @@ FiinTrack/
 │   ├── 01-architecture-blueprint.md  # Turnkey specification for AI agents to rebuild the app
 │   ├── 02-security-spec.md           # Security invariants & Dirty Dozen rule audit cases
 │   ├── 03-implementation-plan.md     # Original phased implementation plan
-│   └── 04-fix-log-2026-11-30.md      # Root causes of recent fixes; verified vs. open
+│   ├── 04-fix-log-2026-11-30.md      # Root causes of recent fixes; verified vs. still open
+│   ├── Sample Demo Screenshots.png   # Sample demo data loaded — categories, backup/restore
+│   └── views.png                     # Overview shell — KPIs, trend, donut, spend pace
 ├── eslint.config.js                  # ESLint flat config for Firestore security rules
 ├── firebase-applet-config.json       # Local Firebase config (gitignored; CI uses VITE_FIREBASE_* Secrets)
 ├── firebase-blueprint.json           # Firestore schema blueprint
 ├── firebase.json                     # Firebase CLI config (Firestore + emulator ports)
-├── firestore.rules                   # Zero-trust owner-scoped Firestore security rules
 ├── index.html                        # HTML entry with zero-flash theme script
 ├── LICENSE                           # MIT License
 ├── metadata.json                     # App metadata
@@ -124,6 +180,7 @@ FiinTrack/
 ---
 
 ## Firebase Console Setup (Free Spark Plan)
+
 Before using cloud sync on your live GitHub Pages URL, complete these two free steps in the [Firebase Console](https://console.firebase.google.com/):
 
 1. **Enable Email/Password Sign-In** (Google Sign-In is enabled by default):
@@ -206,4 +263,5 @@ npm run build        # Build production static bundle into ./dist
 ---
 
 ## License
+
 Released under the [MIT License](LICENSE).
