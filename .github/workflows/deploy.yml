@@ -53,6 +53,9 @@ jobs:
           HAS_DB_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID != '' || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID != '' }}
           HAS_OPENROUTER_KEY: ${{ secrets.VITE_OPENROUTER_API_KEY != '' || vars.VITE_OPENROUTER_API_KEY != '' }}
         run: |
+          # The AI assistant takes the visitor's own key, so this is informational
+          # only — its absence is the expected, correct state for a public build.
+          echo "VITE_OPENROUTER_API_KEY present in build env: $HAS_OPENROUTER_KEY (expected: false)"
           echo "VITE_FIREBASE_API_KEY set: $HAS_API_KEY"
           echo "VITE_FIREBASE_AUTH_DOMAIN set: $HAS_AUTH_DOMAIN"
           echo "VITE_FIREBASE_PROJECT_ID set: $HAS_PROJECT_ID"
@@ -60,9 +63,9 @@ jobs:
           echo "VITE_FIREBASE_STORAGE_BUCKET set: $HAS_STORAGE_BUCKET"
           echo "VITE_FIREBASE_MESSAGING_SENDER_ID set: $HAS_SENDER_ID"
           echo "VITE_FIREBASE_FIRESTORE_DATABASE_ID set: $HAS_DB_ID"
-          echo "VITE_OPENROUTER_API_KEY set: $HAS_OPENROUTER_KEY"
-          if [ "$HAS_OPENROUTER_KEY" != "true" ]; then
-            echo "::warning::VITE_OPENROUTER_API_KEY is not set. The AI Assistant will open but every question will fail with HTTP 401. Add it under Settings -> Secrets and variables -> Actions."
+          if [ "$HAS_OPENROUTER_KEY" = "true" ]; then
+            echo "::error::VITE_OPENROUTER_API_KEY is set in the build environment. Vite inlines it into the public bundle. Remove it under Settings -> Secrets and variables -> Actions. The assistant reads the visitor's own key instead."
+            exit 1
           fi
           if [ "$HAS_API_KEY" != "true" ] || [ "$HAS_AUTH_DOMAIN" != "true" ] || [ "$HAS_PROJECT_ID" != "true" ] || [ "$HAS_APP_ID" != "true" ]; then
             echo "::warning::One or more required VITE_FIREBASE_* Repository Secrets/Variables are not set. Ensure they are added under Settings -> Secrets and variables -> Actions -> Repository secrets (not Environment secrets)."
@@ -77,8 +80,10 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_FIRESTORE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID }}
-          # AI Assistant. Absent key -> assistant opens but every query 401s.
-          VITE_OPENROUTER_API_KEY: ${{ secrets.VITE_OPENROUTER_API_KEY || vars.VITE_OPENROUTER_API_KEY }}
+          # VITE_OPENROUTER_API_KEY is deliberately NOT passed here.
+          # Vite inlines VITE_* values into the bundle, so supplying it would
+          # publish the key. The assistant takes the visitor's own key instead,
+          # kept in their browser. See docs/05-ai-assistant.md.
         run: npm run build
 
       - name: Guard against secrets leaking into the built bundle

@@ -17,15 +17,20 @@ when the conversation grows.
 
 ## Configuration
 
-| Variable | Required | Where |
-|---|---|---|
-| `VITE_OPENROUTER_API_KEY` | Yes, for the assistant to answer | Local: `.env`. Deployed: **Settings → Secrets and variables → Actions** |
+**The key is supplied by the visitor and kept in their browser** (`localStorage`, key
+`fintrack-openrouter-key`), via the assistant's setup screen. It is never part of the build, so it can
+never be published. The assistant will not accept a question until a key is saved.
 
-Get a key at <https://openrouter.ai/keys> — it starts with `sk-or-`.
+Get a key at <https://openrouter.ai/keys> — it starts with `sk-or-`. A value that does not match that
+shape is rejected at the point of entry rather than producing a confusing 401 later.
 
-Without it the assistant still opens, but every question fails with HTTP 401. `deploy.yml` prints a
-warning during the build when the secret is absent, because the failure is otherwise invisible until
-someone asks a question.
+`VITE_OPENROUTER_API_KEY` still works as a **fallback for local development only** — put it in `.env`
+and the setup screen is skipped. It is read through `src/lib/apiKey.ts`, never straight from
+`import.meta.env` at the call site.
+
+> **Never set `VITE_OPENROUTER_API_KEY` for a deployed build.** Vite inlines `VITE_*` values into the
+> bundle, so the key becomes publicly readable. `deploy.yml` fails the build if the variable is
+> present in the build environment, and again if a key is found in `dist/`.
 
 ## Model selection
 
@@ -119,11 +124,15 @@ That guard means a deploy cannot succeed while the key is in the build environme
 deliberate: it enforces "no key in the bundle". To have a working assistant on a public site, the key
 must not be baked in — see the options below.
 
-### Options for a public deployment
+### How this is handled
+
+**Bring your own key (BYOK)** is implemented. The deployed site ships no key; each visitor supplies
+their own, stored only in their browser. This works on GitHub Pages with no backend and no exposure.
+
+Alternatives, if BYOK is not wanted:
 
 | Option | Key exposure | Notes |
 |---|---|---|
-| **Bring your own key (BYOK)** | None — key lives in the visitor's `localStorage` | The deployed site ships no key. Each visitor pastes their own under Settings. Works on GitHub Pages with no backend. |
 | **Backend proxy** | None in the bundle — key held server-side | Correct for multi-user, but needs a host (Cloudflare Worker, Firebase Function) and is no longer a pure static site. |
 | **Local development only** | None — `.env` is gitignored | The assistant works on `localhost`; the deployed site has no AI. |
 

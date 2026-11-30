@@ -1,3 +1,5 @@
+import { getOpenRouterKey } from './apiKey';
+
 /**
  * Custom error class for OpenRouter API errors.
  * `status` is the HTTP status when the provider rejected the request, and is
@@ -23,9 +25,8 @@ export class OpenRouterError extends Error {
 function friendlyError(status: number): OpenRouterError {
   if (status === 401 || status === 403) {
     return new OpenRouterError(
-      'OpenRouter rejected the API key. Set a valid key (it starts with "sk-or-") as ' +
-        'VITE_OPENROUTER_API_KEY in your .env file. For the deployed site, add it under ' +
-        'GitHub -> Settings -> Secrets and variables -> Actions, then redeploy.',
+      'OpenRouter rejected your API key. Check the key saved in Settings — it must start ' +
+        'with "sk-or-" and still be active at openrouter.ai/keys.',
       status,
     );
   }
@@ -141,10 +142,15 @@ async function tryModels(
  * @returns The AI's response text
  */
 export async function queryOpenRouter(query: string, context: string): Promise<string> {
-  const apiKey = import.meta.env.VITE_OPENROUTER_API_KEY;
+  // The visitor's own key when they have supplied one, else a locally
+  // configured one. Never read straight from import.meta.env: on a static
+  // deployment that value is baked into the public bundle.
+  const apiKey = getOpenRouterKey();
 
   if (!apiKey) {
-    throw new OpenRouterError('OpenRouter API key not configured. Please add VITE_OPENROUTER_API_KEY to your .env file.');
+    throw new OpenRouterError(
+      'No OpenRouter API key yet. Add your own key in Settings to use the assistant.',
+    );
   }
 
   let response: Response;

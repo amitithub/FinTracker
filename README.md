@@ -145,18 +145,18 @@ For detailed architecture, data flow, and deployment instructions, see [ARCHITEC
 
 ## AI Assistant Setup
 
-The AI Expense Assistant needs one OpenRouter key:
+The AI Expense Assistant uses **your own OpenRouter key, supplied in the app** — the deployed site
+ships no key. Open the assistant and paste a key from <https://openrouter.ai/keys> (it starts with
+`sk-or-`) into the setup screen. It is stored only in your browser and is never sent anywhere except
+OpenRouter.
 
-1. Create a key at <https://openrouter.ai/keys> — it starts with `sk-or-`.
-2. Add it to `.env` in the project root:
+For local development you can skip that screen by putting a key in `.env`:
 
-   ```
-   VITE_OPENROUTER_API_KEY="sk-or-v1-..."
-   ```
+```
+VITE_OPENROUTER_API_KEY="sk-or-v1-..."
+```
 
-3. Restart `npm run dev` — Vite reads `.env` only at startup.
-
-Without a key the assistant still opens, but every question fails with HTTP 401.
+then restart `npm run dev` — Vite reads `.env` only at startup.
 
 **Cost note.** The assistant tries free models first and escalates to the cheapest reliable paid model
 only when every free model is rate limited. OpenRouter's free tier is limited to roughly 20
@@ -186,7 +186,7 @@ Before using cloud sync on your live GitHub Pages URL, complete these two free s
 
 ### Using AI Studio's GitHub Integration
 1. Use the **Save to GitHub** / GitHub sync control in your AI Studio toolbar to push this project to your `FinTracker` repository.
-2. Add your seven `VITE_FIREBASE_*` values **and** `VITE_OPENROUTER_API_KEY` under **Settings → Secrets and variables → Actions → Repository secrets** so Cloud Sync and the AI Assistant work on GitHub Pages without committing API keys. The build prints a warning when the OpenRouter key is missing, because the failure is otherwise invisible until someone asks a question.
+2. Add your seven `VITE_FIREBASE_*` values under **Settings → Secrets and variables → Actions → Repository secrets** so Cloud Sync works on GitHub Pages without committing API keys. **Do not add `VITE_OPENROUTER_API_KEY`** — Vite inlines it into the public bundle, and the deploy fails if it is present. The AI Assistant takes the visitor's own key instead.
 3. Trigger or wait for the **Deploy FinTrack to GitHub Pages** workflow (`.github/workflows/deploy.yml`) to finish and create the `gh-pages` branch.
 4. Open **Settings → Pages → Build and deployment → Source**, choose **Deploy from a branch**, select **`gh-pages`** and folder **`/ (root)`**, then click **Save**; your site will go live at `https://<your-github-username>.github.io/FinTracker/`.
 

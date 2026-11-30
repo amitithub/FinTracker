@@ -5,15 +5,20 @@ describe('queryOpenRouter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     global.fetch = vi.fn();
+    // Vitest loads .env; a developer's real key must not leak into these tests.
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', '');
+    localStorage.clear();
   });
 
   it('throws OpenRouterError when API key is missing', async () => {
     vi.stubEnv('VITE_OPENROUTER_API_KEY', '');
+    localStorage.clear();
 
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow(OpenRouterError);
-    await expect(queryOpenRouter('test query', 'context')).rejects.toThrow(
-      'OpenRouter API key not configured'
-    );
+    const err = (await queryOpenRouter('test query', 'context').catch((e) => e)) as Error;
+
+    expect(err).toBeInstanceOf(OpenRouterError);
+    // The message must point at Settings, which is where a key is now supplied.
+    expect(err.message).toMatch(/settings/i);
   });
 
   it('throws OpenRouterError on network failure', async () => {
@@ -53,6 +58,10 @@ describe('queryOpenRouter', () => {
 
     expect(err).toBeInstanceOf(OpenRouterError);
     expect(err.message).toMatch(/api key/i);
+    // The user supplies the key, so the message must point at Settings — not at
+    // .env or GitHub secrets, which is where it used to be configured.
+    expect(err.message).toMatch(/settings/i);
+    expect(err.message).not.toMatch(/\.env|github/i);
     // The raw provider body must never reach the user.
     expect(err.message).not.toContain('Missing Authentication header');
   });

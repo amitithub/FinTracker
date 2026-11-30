@@ -37,6 +37,10 @@ describe('AIExpenseAssistant', () => {
       expenses: mockExpenses,
     } as any);
     mockBuildExpenseContext.mockReturnValue('Mocked context');
+    // Vitest loads .env, so a developer's real key would otherwise leak into the
+    // tests and defeat the key gate. Pin it empty and supply a key explicitly.
+    vi.stubEnv('VITE_OPENROUTER_API_KEY', '');
+    localStorage.setItem('fintrack-openrouter-key', 'sk-or-v1-testtesttest');
   });
 
   it('renders the chat input and welcome message', () => {
@@ -68,6 +72,45 @@ describe('AIExpenseAssistant', () => {
     // live outside it, otherwise the panel's overflow-hidden clips the form.
     expect(transcript.className).toContain('min-h-0');
     expect(transcript.contains(form)).toBe(false);
+  });
+
+  it('asks the visitor for their own key when none is available', () => {
+    localStorage.clear();
+
+    render(<AIExpenseAssistant />);
+
+    expect(screen.getByLabelText(/openrouter api key/i)).toBeInTheDocument();
+    // The composer must not be reachable until a key exists.
+    expect(screen.queryByPlaceholderText(/ask about your expenses/i)).not.toBeInTheDocument();
+  });
+
+  it('stores the key the visitor supplies and reveals the composer', async () => {
+    localStorage.clear();
+
+    render(<AIExpenseAssistant />);
+
+    fireEvent.change(screen.getByLabelText(/openrouter api key/i), {
+      target: { value: 'sk-or-v1-abcdefghijklmnop' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save key/i }));
+
+    expect(await screen.findByPlaceholderText(/ask about your expenses/i)).toBeInTheDocument();
+    expect(localStorage.getItem('fintrack-openrouter-key')).toBe('sk-or-v1-abcdefghijklmnop');
+  });
+
+  it('rejects a value that is not an OpenRouter key without storing it', () => {
+    localStorage.clear();
+
+    render(<AIExpenseAssistant />);
+
+    fireEvent.change(screen.getByLabelText(/openrouter api key/i), {
+      target: { value: 'not-a-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save key/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/sk-or-/i);
+    expect(localStorage.getItem('fintrack-openrouter-key')).toBeNull();
+    expect(screen.queryByPlaceholderText(/ask about your expenses/i)).not.toBeInTheDocument();
   });
 
   it('shows a warning when the ledger is empty', () => {
