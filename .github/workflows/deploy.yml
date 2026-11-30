@@ -131,10 +131,28 @@ jobs:
           path: /tmp/checkpoint-backup/
           retention-days: 90
 
+      # Publishes dist/ as a single orphan commit on gh-pages. Replaces
+      # peaceiris/actions-gh-pages, which fails opaquely ("git failed with exit
+      # code 1") in about a second without printing the underlying git error.
+      # Doing it explicitly means any rejection is visible in this log.
       - name: Deploy to gh-pages branch
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
-          publish_branch: gh-pages
-          keep_files: false
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Park the built site outside the repo: switching to an orphan branch
+          # and clearing the tree would otherwise destroy dist/.
+          rm -rf /tmp/site
+          cp -r dist /tmp/site
+
+          git checkout --orphan gh-pages-deploy
+          git rm -rf . >/dev/null 2>&1 || true
+
+          # gh-pages serves the bundle from its root.
+          cp -r /tmp/site/. .
+          git add -A
+          git commit -m "Deploy ${GITHUB_SHA} to GitHub Pages" --no-verify
+
+          echo "Pushing gh-pages-deploy -> gh-pages"
+          git push --force origin gh-pages-deploy:gh-pages
