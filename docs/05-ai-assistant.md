@@ -142,9 +142,19 @@ deployment, and expect it to stay private.
 ### If a key does leak
 
 1. Revoke it at <https://openrouter.ai/keys> (OpenRouter may do this automatically).
-2. Delete any Release or artifact containing the built bundle.
+2. Delete any Release or artifact containing the built bundle:
+
+   ```bash
+   gh release delete <TAG> --yes        # deletes the release and its assets
+   gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<ARTIFACT_ID>
+   ```
+
+   Keep the git **tag** — it points at source, which never held the key.
 3. Remove the value from the build environment so the next deploy ships clean.
 4. Note that rewriting git history does **not** un-leak it — assume the key is compromised and rotate.
+
+Releases built by this workflow are source-only, so a released archive cannot contain a key. If that
+ever changes, the guard in `deploy.yml` will fail the build before it is published.
 
 ## Verifying it works
 

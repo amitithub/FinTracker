@@ -6,8 +6,9 @@ Numbered in reading order: what the app is → how to rebuild it → what you ne
 
 User-facing screenshots and setup instructions live in the root [`README.md`](../README.md):
 
-- **Figure 1 — Overview shell:** KPI strip, budget alert banner, 6-month spending trend (line/bar switcher), category breakdown donut ring, spend pace chart (`docs/views.png`).
-- **Figure 2 — Sample demo data:** recurring bills, category breakdown with percentages/amounts, category filter, CSV/JSON backup & restore entry points (`docs/Sample Demo Screenshots.png`).
+- **Figure 1 — Overview shell:** KPI strip, budget alert banner, 6-month spending trend (line/bar switcher), category breakdown donut ring, spend pace chart (`screenshots/overview-shell.png`).
+- **Figure 2 — Sample demo data:** recurring bills, category breakdown with percentages/amounts, category filter, CSV/JSON backup & restore entry points (`screenshots/sample-demo-data.png`).
+- **Figure 3 — AI Assistant:** desktop and mobile (`screenshots/ai-assistant.png`, `screenshots/ai-assistant-mobile.jpg`).
 
 Start at the root [`README.md`](../README.md) for full setup, Firebase console steps, and GitHub Pages deployment instructions.
 
@@ -35,19 +36,31 @@ Start at the root [`README.md`](../README.md) for full setup, Firebase console s
 
 ## Documentation files
 
+Guides are numbered in reading order; screenshots live in `docs/screenshots/`.
+
 | File | Purpose |
 |---|---|
+| `README.md` | Project overview, setup, and deployment. |
+| `ARCHITECTURE.md` | Architecture and data flow. |
 | `docs/README.md` | Documentation index — start here. |
 | `docs/01-architecture-blueprint.md` | Architecture diagram and component wiring. |
 | `docs/02-security-spec.md` | Security invariants & Dirty Dozen rule audit cases. |
 | `docs/03-implementation-plan.md` | Original phased implementation plan. |
 | `docs/04-fix-log-2026-11-30.md` | Fix log — expense save/delete hangs and CRUD fixes. |
-| `docs/05-ai-assistant.md` | AI assistant — model tiers, escalation, cost behaviour. |
-| `docs/06-fix-log-2026-12-01.md` | Fix log — AI assistant layout, trigger, and provider errors. |
-| `docs/views.png` | Overview shell screenshot — KPIs, trend, donut, spend pace. |
-| `docs/Sample Demo Screenshots.png` | Sample demo data screenshot — categories, backup/restore. |
-| `docs/Mobile_view.jpg` | AI assistant on a phone — composer visible above the nav. |
-| `docs/desktop_view.png` | AI assistant on desktop. |
+| `docs/05-ai-assistant.md` | AI assistant — model tiers, escalation, cost, and key handling. |
+| `docs/06-fix-log-2026-12-01.md` | Fix log — AI assistant layout, trigger, provider errors, and the key leak. |
+| `docs/Production_fintrack.md` | End-to-end production build and deploy guide. |
+
+### Screenshots — `docs/screenshots/`
+
+| File | Shows |
+|---|---|
+| `overview-shell.png` | Overview shell — KPIs, trend, donut, spend pace. |
+| `app-home.png` | App home screen. |
+| `sample-demo-data.png` | Sample demo data — categories, backup/restore. |
+| `ai-assistant.png` | AI assistant, desktop. |
+| `ai-assistant-mobile.jpg` | AI assistant on a phone — composer above the nav bar. |
+| `ai-assistant-desktop.png` | AI assistant on desktop, mid-conversation. |
 
 ## Other relevant files
 

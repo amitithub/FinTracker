@@ -10,11 +10,17 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 
 **Figure 1.** App home screen — Main dashboard with expense overview, quick actions, and recent transactions.
 
-![App Home](docs/App_home.png)
+![App Home](docs/screenshots/app-home.png)
 
-**Figure 2.** AI Expense Assistant — Natural-language queries about your spending with intelligent insights powered by OpenRouter free models.
+**Figure 2.** AI Expense Assistant — natural-language queries about your spending, opened from the floating button in the bottom-right. Runs on OpenRouter free models, escalating to the cheapest reliable paid model when the free tier is rate limited.
 
-![AI Assistant](docs/AI%20assistnce%20.png)
+![AI Assistant](docs/screenshots/ai-assistant.png)
+
+**Figure 3.** The same assistant on a phone (left) and desktop (right) — the composer stays visible above the mobile nav bar.
+
+| Mobile | Desktop |
+|---|---|
+| ![AI Assistant on mobile](docs/screenshots/ai-assistant-mobile.jpg) | ![AI Assistant on desktop](docs/screenshots/ai-assistant-desktop.png) |
 
 ---
 
@@ -140,6 +146,20 @@ npm run build        # Build production static bundle into ./dist
 ```
 
 For detailed architecture, data flow, and deployment instructions, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## Documentation
+
+| Doc | Covers |
+|---|---|
+| [docs/README.md](docs/README.md) | Documentation index — start here |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture and data flow |
+| [docs/05-ai-assistant.md](docs/05-ai-assistant.md) | AI assistant — models, cost, and key handling |
+| [docs/Production_fintrack.md](docs/Production_fintrack.md) | End-to-end production build guide |
+| [docs/06-fix-log-2026-12-01.md](docs/06-fix-log-2026-12-01.md) | Latest fix log |
+
+Screenshots live in [`docs/screenshots/`](docs/screenshots/).
 
 ---
 
