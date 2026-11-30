@@ -96,6 +96,47 @@ case. Individual queries cost a fraction of a cent at `mistral-nemo` rates, but 
 that is unwanted, add credit to the account or drop `LOW_COST_MODELS` and surface the rate-limit
 message instead.
 
+## Security: the key is public on a static deployment
+
+**Vite inlines every `VITE_*` value into the built bundle at build time.** There is no runtime
+environment on GitHub Pages, so `VITE_OPENROUTER_API_KEY` ends up as plain text inside
+`dist/assets/*.js`, which is served publicly. Treat any key used this way as **compromised the moment
+it is deployed**.
+
+This was hit in practice on 2026-11-30: the key shipped in the bundle, and because `deploy.yml` also
+attached a `fintrack-dist-*.tar.gz` archive of `dist/` to every public GitHub Release, it was
+downloadable in bulk. GitHub secret scanning detected it and OpenRouter automatically revoked the
+key.
+
+Two changes followed:
+
+- The production bundle is **no longer archived or attached to Releases** — source only. The bundle
+  is reproducible from source and is served from `gh-pages` anyway.
+- A build step **fails the workflow** if `sk-or-v1-…` appears anywhere in `dist/`, so a key can never
+  be published silently again.
+
+That guard means a deploy cannot succeed while the key is in the build environment. That is
+deliberate: it enforces "no key in the bundle". To have a working assistant on a public site, the key
+must not be baked in — see the options below.
+
+### Options for a public deployment
+
+| Option | Key exposure | Notes |
+|---|---|---|
+| **Bring your own key (BYOK)** | None — key lives in the visitor's `localStorage` | The deployed site ships no key. Each visitor pastes their own under Settings. Works on GitHub Pages with no backend. |
+| **Backend proxy** | None in the bundle — key held server-side | Correct for multi-user, but needs a host (Cloudflare Worker, Firebase Function) and is no longer a pure static site. |
+| **Local development only** | None — `.env` is gitignored | The assistant works on `localhost`; the deployed site has no AI. |
+
+**Do not** commit a key, or set `VITE_OPENROUTER_API_KEY` as a build secret for a public static
+deployment, and expect it to stay private.
+
+### If a key does leak
+
+1. Revoke it at <https://openrouter.ai/keys> (OpenRouter may do this automatically).
+2. Delete any Release or artifact containing the built bundle.
+3. Remove the value from the build environment so the next deploy ships clean.
+4. Note that rewriting git history does **not** un-leak it — assume the key is compromised and rotate.
+
 ## Verifying it works
 
 The assistant is the only feature that depends on an external paid-ish service, so a green test run

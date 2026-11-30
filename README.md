@@ -163,6 +163,12 @@ only when every free model is rate limited. OpenRouter's free tier is limited to
 requests/minute, so in practice the paid fallback is reached on a meaningful share of questions.
 Individual queries cost a fraction of a cent. See [`docs/05-ai-assistant.md`](docs/05-ai-assistant.md).
 
+> ⚠️ **Do not set `VITE_OPENROUTER_API_KEY` as a build secret for a public deployment.** Vite inlines
+> `VITE_*` values into the bundle at build time, so the key becomes publicly readable in
+> `dist/assets/*.js`. The deploy workflow fails the build if a key is found in `dist/`. For a public
+> site, either let each visitor supply their own key (BYOK) or proxy requests through a backend. See
+> [`docs/05-ai-assistant.md`](docs/05-ai-assistant.md#security-the-key-is-public-on-a-static-deployment).
+
 ---
 
 ## Firebase Console Setup (Free Spark Plan)

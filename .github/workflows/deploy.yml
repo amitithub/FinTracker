@@ -81,6 +81,18 @@ jobs:
           VITE_OPENROUTER_API_KEY: ${{ secrets.VITE_OPENROUTER_API_KEY || vars.VITE_OPENROUTER_API_KEY }}
         run: npm run build
 
+      - name: Guard against secrets leaking into the built bundle
+        run: |
+          # Vite inlines every VITE_* value at build time, so a key present in the
+          # build environment lands in dist/ as plain text. Publishing dist/ to a
+          # public Release leaks it, and GitHub secret scanning then revokes the
+          # key. Fail loudly here rather than leaking silently again.
+          if grep -rIlE 'sk-or-v1-[A-Za-z0-9]{10,}' dist/; then
+            echo "::error::An OpenRouter API key is present in the built bundle. It must not be published."
+            exit 1
+          fi
+          echo "No OpenRouter key found in dist/"
+
       - name: Prepare gh-pages static files (.nojekyll & 404.html)
         run: |
           grep -q '\./assets/' dist/index.html || (echo "Expected relative ./assets/ paths from Vite base: './'" && exit 1)
@@ -110,18 +122,22 @@ jobs:
           git tag -a "$CHECKPOINT_TAG" -m "FinTrack verified checkpoint ${CHECKPOINT_TAG} (commit ${SHORT_SHA})"
           git push origin "refs/tags/${CHECKPOINT_TAG}"
 
-          # 3. Package full source + production dist backup archives
+          # 3. Package full source backup archive.
+          #
+          #    The production bundle is deliberately NOT archived or published.
+          #    Vite inlines every VITE_* value at build time, so dist/ contains
+          #    the OpenRouter API key in plain text — attaching it to a public
+          #    Release leaked the key. The bundle is reproducible from source
+          #    (npm ci && npm run build) and is served from gh-pages anyway.
           mkdir -p /tmp/checkpoint-backup
           git archive --format=tar.gz --prefix="fintrack-source-${CHECKPOINT_TAG}/" HEAD \
             > "/tmp/checkpoint-backup/fintrack-source-${CHECKPOINT_TAG}.tar.gz"
-          tar -czf "/tmp/checkpoint-backup/fintrack-dist-${CHECKPOINT_TAG}.tar.gz" -C dist .
 
           # 4. Publish Release snapshot for one-click download or rollback reference
           gh release create "$CHECKPOINT_TAG" \
             "/tmp/checkpoint-backup/fintrack-source-${CHECKPOINT_TAG}.tar.gz" \
-            "/tmp/checkpoint-backup/fintrack-dist-${CHECKPOINT_TAG}.tar.gz" \
             --title "Checkpoint ${CHECKPOINT_TAG}" \
-            --notes "Automated verified backup and rollback checkpoint for commit ${GITHUB_SHA}. Restore via Actions -> Restore FinTrack Checkpoint using tag '${CHECKPOINT_TAG}' or branch 'gh-pages-backup'." \
+            --notes "Automated verified backup and rollback checkpoint for commit ${GITHUB_SHA}. Restore via Actions -> Restore FinTrack Checkpoint using tag '${CHECKPOINT_TAG}' or branch 'gh-pages-backup'. Contains source only; the built bundle is reproducible and is not published." \
             || echo "::warning::Skipped GitHub Release creation; checkpoint tag and workflow artifact are still preserved."
 
       - name: Upload 90-day Checkpoint Backup Artifact
