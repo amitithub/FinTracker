@@ -14,7 +14,7 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 
 **Figure 2.** Sample demo data loaded — recurring bills, 6-month category breakdown with percentages and amounts, category filter (Housing / Food & Dining / Utilities / Subscriptions / Transport), and CSV/JSON backup & restore entry points.
 
-![Sample Demo Screenshots](docs/Sample%20Screenshots.png)
+![Sample Demo Screenshots](docs/Sample%20Demo%20Screenshots.png)
 
 ---
 
@@ -33,30 +33,43 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 ```mermaid
 flowchart TD
     %% User & Auth
-    U[User] -->|sign in / out| A[Firebase Auth<br/>Email/Password + Google]
-    A -->|UID + claims| L[LedgerContext<br/>React Context provider]
+    U[User]
+    A[Firebase Auth]
+    L[LedgerContext]
 
     %% Firestore owner-scoped paths
-    A -.->|owner-scoped| F[(Cloud Firestore<br/>Spark Free Tier)]
-    F -->|users/{uid}/expenses| E[Expense CRUD<br/>add / edit / remove]
-    F -->|users/{uid}/budgets| B[Budget CRUD<br/>cap + per-category limits]
-    F -->|users/{uid}/recurring| R[Recurring Bills<br/>schedule + pay & log]
-    F -->|users/{uid}/profile/preferences| P[Preferences<br/>currency / theme / cap]
+    F[(Cloud Firestore)]
+    E[Expense CRUD]
+    B[Budget CRUD]
+    R[Recurring Bills]
+    P[Preferences]
 
-    %% Context → UI
-    L -->|expenses, budgets,<br/>recurringBills, preferences| O[Views<br/>Overview / Reports /<br/>Budgets / Recurring]
-    L -->|sample ledger<br/>localStorage| D[Demo / Preview Mode<br/>6-month offline sample]
+    %% Context -> UI
+    O[Views]
+    D[Demo Preview Mode]
 
     %% Charts & Modals
-    O -->|filtered data| C1[SpendingTrendChart<br/>line / bar / labels]
-    O -->|filtered data| C2[DailySpendLineChart<br/>cumulative / daily / period]
-    O -->|filtered data| C3[CategoryDonutChart<br/>donut ring + bars]
-    O --> M1[ExpenseModal<br/>create / edit / delete]
-    O --> M2[SettingsModal<br/>backup / import / settings]
+    C1[SpendingTrendChart]
+    C2[DailySpendLineChart]
+    C3[CategoryDonutChart]
+    M1[ExpenseModal]
+    M2[SettingsModal]
 
-    %% Backup & Import
-    M2 -->|JSON backup / restore| F
-    M2 -->|CSV / Excel import| F
+    U --> A
+    A -.-> F
+    L --> O
+    L --> D
+    F --> E
+    F --> B
+    F --> R
+    F --> P
+    O --> C1
+    O --> C2
+    O --> C3
+    O --> M1
+    O --> M2
+    M2 --> F
+
     style A fill:#ffb703,color:#fff
     style F fill:#2ec4b6,color:#fff
     style L fill:#03045e,color:#fff
