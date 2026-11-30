@@ -18,6 +18,39 @@ FinTrack is an MIT-licensed, zero-cost personal and household expense tracker bu
 
 ---
 
+## Architecture
+
+```mermaid
+graph TB
+    subgraph "User Interface"
+        A[🎨 React Components]
+    end
+    
+    subgraph "State Management"
+        B[⚡ React Context]
+    end
+    
+    subgraph "Data Layer"
+        C[💾 Local Storage]
+        D[☁️ Firebase Firestore]
+    end
+    
+    subgraph "External Services"
+        E[🤖 OpenRouter AI]
+        F[💱 Currency API]
+    end
+    
+    A --> B
+    B --> C
+    B --> D
+    B --> E
+    B --> F
+```
+
+**How it works:** The user interface (React) manages state through Context providers, which coordinate between local storage for offline support, Firebase for cloud sync, OpenRouter for AI-powered expense queries, and the Frankfurter API for live currency conversion.
+
+---
+
 ## Free & Open-Source Stack
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 + Lucide Icons + Motion
