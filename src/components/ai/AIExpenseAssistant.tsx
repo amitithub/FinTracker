@@ -1,9 +1,9 @@
-import React, { useState, FormEvent } from 'react';
-import { KeyRound, Sparkles } from 'lucide-react';
+import React, { useEffect, useState, FormEvent } from 'react';
+import { KeyRound, Sparkles, Settings, ChevronDown, Check } from 'lucide-react';
 import { useLedger } from '../../contexts/LedgerContext';
 import { buildExpenseContext } from '../../lib/aiContextBuilder';
-import { queryOpenRouter } from '../../lib/openrouter';
-import { getOpenRouterKey, setOpenRouterKey } from '../../lib/apiKey';
+import { queryAiAssistant } from '../../lib/openrouter';
+import { getAiKey, getSelectedProvider, setSelectedProvider, setAiKey, AI_PROVIDERS } from '../../lib/apiKey';
 
 interface Message {
   role: 'user' | 'assistant' | 'error';
@@ -23,17 +23,35 @@ export function AIExpenseAssistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  // A static deployment cannot hold a secret, so the key comes from the visitor.
-  const [hasKey, setHasKey] = useState(() => getOpenRouterKey() !== null);
+  // Multi-provider BYOK state
+  const [selectedProvider, setSelectedProviderState] = useState(() => getSelectedProvider());
+  const [hasKey, setHasKey] = useState(() => getAiKey() !== null);
   const [keyInput, setKeyInput] = useState('');
   const [keyError, setKeyError] = useState<string | null>(null);
+  const [showProviderSelect, setShowProviderSelect] = useState(false);
 
   const isEmpty = expenses.length === 0;
+
+  // Keep provider selection in sync with storage (e.g., if changed in Settings)
+  useEffect(() => {
+    const provider = getSelectedProvider();
+    setSelectedProviderState(provider);
+    setHasKey(getAiKey() !== null);
+  }, []);
+
+  const handleProviderChange = (provider: typeof AI_PROVIDERS[0]) => {
+    setSelectedProvider(provider);
+    setSelectedProviderState(provider);
+    setHasKey(getAiKey() !== null);
+    setShowProviderSelect(false);
+    setKeyInput('');
+    setKeyError(null);
+  };
 
   const handleSaveKey = (e: FormEvent) => {
     e.preventDefault();
     try {
-      setOpenRouterKey(keyInput);
+      setAiKey(keyInput);
       setKeyInput('');
       setKeyError(null);
       setHasKey(true);
@@ -55,7 +73,7 @@ export function AIExpenseAssistant() {
 
     try {
       const context = buildExpenseContext(expenses);
-      const response = await queryOpenRouter(userMessage, context);
+      const response = await queryAiAssistant(userMessage, context);
       setMessages((prev) => [...prev, { role: 'assistant', content: response }]);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to get response';
@@ -69,8 +87,7 @@ export function AIExpenseAssistant() {
     setInput(question);
   };
 
-  // Without a key nothing can be answered, so this gate comes first: it is the
-  // one action that unblocks the assistant.
+  // No key available — show provider selector + key entry
   if (!hasKey) {
     return (
       <div className="flex flex-col items-center justify-center h-full p-6 text-center overflow-y-auto">
@@ -78,26 +95,58 @@ export function AIExpenseAssistant() {
           <KeyRound className="w-8 h-8 text-white" />
         </div>
         <div className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">
-          Add your OpenRouter API key
+          Add your AI API key
         </div>
         <p className="text-sm text-slate-600 dark:text-slate-400 mb-5 max-w-md">
           FinTrack runs entirely in your browser, so it has no server to keep a key on. Your key is
-          stored only in this browser and is never sent anywhere except OpenRouter.
+          stored only in this browser and is never sent anywhere except the AI provider you choose.
         </p>
 
-        <form onSubmit={handleSaveKey} className="w-full max-w-md text-left">
+        {/* Provider Selector */}
+        <div className="w-full max-w-md text-left mb-4">
           <label
-            htmlFor="openrouter-key"
+            htmlFor="ai-provider"
             className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
           >
-            OpenRouter API key
+            AI Provider
+          </label>
+          <div className="relative">
+            <select
+              id="ai-provider"
+              value={selectedProvider.id}
+              onChange={(e) => {
+                const provider = AI_PROVIDERS.find((p) => p.id === e.target.value)!;
+                handleProviderChange(provider);
+              }}
+              className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-10"
+            >
+              {AI_PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Selected: {selectedProvider.name}
+          </p>
+        </div>
+
+        {/* Key Input Form */}
+        <form onSubmit={handleSaveKey} className="w-full max-w-md text-left">
+          <label
+            htmlFor="ai-key"
+            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+          >
+            {selectedProvider.name} API key
           </label>
           <input
-            id="openrouter-key"
+            id="ai-key"
             type="password"
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
-            placeholder="sk-or-v1-..."
+            placeholder={selectedProvider.name === 'OpenRouter' ? 'sk-or-v1-...' : 'Paste your API key...'}
             autoComplete="off"
             className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           />
@@ -115,16 +164,7 @@ export function AIExpenseAssistant() {
         </form>
 
         <p className="mt-4 text-xs text-slate-500 dark:text-slate-400 max-w-md">
-          Get a free key at{' '}
-          <a
-            href="https://openrouter.ai/keys"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-600 dark:text-blue-400 underline"
-          >
-            openrouter.ai/keys
-          </a>
-          . It starts with <span className="font-mono">sk-or-</span>.
+          Get a key from your provider&apos;s dashboard. FinTrack stores it only in this browser.
         </p>
       </div>
     );
@@ -233,22 +273,65 @@ export function AIExpenseAssistant() {
 
       {/* Input Form */}
       <form onSubmit={handleSubmit} className="border-t border-slate-200 dark:border-slate-800 p-6">
-        <div className="flex gap-3">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about your expenses..."
-            disabled={loading || isEmpty}
-            className="flex-1 px-5 py-3 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
-          />
-          <button
-            type="submit"
-            disabled={loading || isEmpty || !input.trim()}
-            className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-base font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            Send
-          </button>
+        <div className="flex flex-col gap-3">
+          {/* Provider indicator (small, non-intrusive) */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Using {selectedProvider.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowProviderSelect(!showProviderSelect)}
+              className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+              aria-label="Change AI provider"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Change provider
+            </button>
+          </div>
+
+          {/* Inline provider selector dropdown */}
+          {showProviderSelect && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 space-y-1">
+              {AI_PROVIDERS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleProviderChange(p)}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    selectedProvider.id === p.id
+                      ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {selectedProvider.id === p.id && <Check className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                    <span>{p.name}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex gap-3">
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask about your expenses..."
+              disabled={loading || isEmpty}
+              className="flex-1 px-5 py-3 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <button
+              type="submit"
+              disabled={loading || isEmpty || !input.trim()}
+              className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-base font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Send
+            </button>
+          </div>
         </div>
       </form>
     </div>

@@ -1,8 +1,9 @@
 # FinTrack — AI Expense Assistant
 
-Natural-language questions about your ledger ("How much did I spend this month?") answered by
-OpenRouter models. Implemented in `src/components/ai/AIExpenseAssistant.tsx` (UI),
-`src/lib/aiContextBuilder.ts` (ledger → prompt context), and `src/lib/openrouter.ts` (provider calls).
+Natural-language questions about your ledger ("How much did I spend this month?") answered by a
+provider of your choosing. Implemented in `src/components/ai/AIExpenseAssistant.tsx` (UI),
+`src/lib/aiContextBuilder.ts` (ledger → prompt context), `src/lib/apiKey.ts` (provider registry and
+per-visitor key storage) and `src/lib/openrouter.ts` (provider calls).
 
 ## Where it lives
 
@@ -15,14 +16,24 @@ The panel is anchored to the bottom edge on phones and centred on desktop. On mo
 `92dvh` so the composer is always reachable; the transcript — not the composer — is what scrolls
 when the conversation grows.
 
-## Configuration
+## Configuration — bring your own key (BYOK)
 
-**The key is supplied by the visitor and kept in their browser** (`localStorage`, key
-`fintrack-openrouter-key`), via the assistant's setup screen. It is never part of the build, so it can
-never be published. The assistant will not accept a question until a key is saved.
+**The key is supplied by the visitor and kept in their browser**, via the assistant's setup screen or
+Settings → AI Assistant. It is stored under `fintrack-ai-key` as `{ providerId, key }`. It is never
+part of the build, so it can never be published.
 
-Get a key at <https://openrouter.ai/keys> — it starts with `sk-or-`. A value that does not match that
-shape is rejected at the point of entry rather than producing a confusing 401 later.
+The assistant will not accept a question until a key is saved. The setup screen and Settings both
+offer the same seven providers:
+
+| Provider | Wire format | Key shape | Keys from |
+|---|---|---|---|
+| **OpenRouter** (default) | OpenAI | `sk-or-…` | <https://openrouter.ai/keys> |
+| OpenAI | OpenAI | `sk-…` | <https://platform.openai.com/api-keys> |
+| Anthropic | Anthropic | `sk-ant-…` | <https://console.anthropic.com/settings/keys> |
+| Google AI (Gemini) | Gemini | `AIza…` | <https://aistudio.google.com/app/apikey> |
+| Mistral AI | OpenAI | alphanumeric | <https://console.mistral.ai/api-keys> |
+| NVIDIA NIM | OpenAI | `nvapi-…` | <https://build.nvidia.com/> |
+| Cohere | Cohere | alphanumeric | <https://dashboard.cohere.com/api-keys> |
 
 `VITE_OPENROUTER_API_KEY` still works as a **fallback for local development only** — put it in `.env`
 and the setup screen is skipped. It is read through `src/lib/apiKey.ts`, never straight from
@@ -32,12 +43,39 @@ and the setup screen is skipped. It is read through `src/lib/apiKey.ts`, never s
 > bundle, so the key becomes publicly readable. `deploy.yml` fails the build if the variable is
 > present in the build environment, and again if a key is found in `dist/`.
 
+## Provider configuration is keyed on the wire format, not the provider id
+
+Each provider declares a `family` — `openai`, `anthropic`, `google` or `cohere` — and
+`buildRequestBody`, `providerHeaders` and `extractResponseText` all switch on that. Switching on the
+provider *id* is what allowed several of these to ship broken: a new OpenAI-compatible provider fell
+through to a default that happened to be right, while Cohere was wrongly assumed compatible.
+
+The four formats genuinely differ:
+
+- **OpenAI family** (OpenRouter, OpenAI, Mistral, NVIDIA) — `{ model, messages }`, reply at
+  `choices[0].message.content`. NVIDIA's host is `integrate.api.nvidia.com`.
+- **Anthropic** — `system` is a top-level field, not a message; reply in the `content` array. Requests
+  from a page also require the `anthropic-dangerous-direct-browser-access: true` header, without which
+  the API rejects the browser origin regardless of key.
+- **Gemini** — the model is a **path** segment:
+  `…/v1beta/models/{model}:generateContent`. The endpoint previously carried no model at all, so every
+  request 404'd. Replies are at `candidates[0].content.parts[0].text`.
+- **Cohere** — `/v1/chat`, a singular `message` field, the system prompt in `preamble`, and the reply at
+  a top-level `text`. It is not OpenAI-shaped, and `/chat/completions` does not exist on Cohere.
+
+`resolveEndpoint(provider, model)` performs the path substitution and URL-encodes the model, so a tuned
+id containing a slash cannot break the URL.
+
+Key patterns are deliberately permissive: a regex that rejects a *valid* key is worse than no validation,
+because it blocks a working provider with no way forward. They catch an email address or a URL, not a real
+key shape.
+
 ## Model selection
 
-Two tiers, tried in order. Tier 1 is free; Tier 2 is only reached when **every** Tier 1 model is
-unavailable.
+**OpenRouter** uses two tiers, tried in order. Tier 1 is free; Tier 2 is only reached when **every**
+Tier 1 model is unavailable.
 
-**Tier 1 — best available free models** (`FREE_MODELS`), ordered by capability:
+**Tier 1 — free models**, ordered by capability (all verified live against the OpenRouter models endpoint):
 
 | Model | Notes |
 |---|---|
@@ -46,21 +84,22 @@ unavailable.
 | `nvidia/nemotron-3.5-super-vl:free` | 1M context |
 | `google/gemma-4-26b-a4b-it:free` | 26B MoE |
 | `nvidia/nemotron-3.5-lightning:free` | 1M context, low latency |
+| `baidu/ernie-5.5-flash-preview:free` | a different upstream, so it often has quota when the rest do not |
 
-**Tier 2 — cheapest reliable paid models** (`LOW_COST_MODELS`), ascending price. USD per 1M tokens:
+**Tier 2 — paid fallbacks**, ascending price: `mistralai/mistral-nemo`,
+`meta-llama/llama-3.1-8b-instruct`, `mistralai/mistral-small-3.2-24b-instruct`.
 
-| Model | In | Out | Context |
-|---|---|---|---|
-| `mistralai/mistral-nemo` | $0.029 | $0.030 | 131k |
-| `meta-llama/llama-3.1-8b-instruct` | $0.050 | $0.080 | 131k |
-| `mistralai/mistral-small-3.2-24b-instruct` | $0.075 | $0.200 | 256k |
+Prices are deliberately not recorded in the source: they change without notice, and a stale figure in a
+comment reads as a fact. Check <https://openrouter.ai/models>, and note that reaching Tier 2 means the
+request **is billed**.
 
-The paid tier exists so a rate-limited request still gets answered. **This means normal use can incur
-charges** — see "Cost behaviour" below.
+> **Maintenance.** OpenRouter retires model ids without notice, and a dead Tier 1 list is not a loud
+> failure: every request quietly falls through to the paid tier and starts billing. Re-verify ids against
+> `https://openrouter.ai/api/v1/models` when touching these lists. Verify with
+> `curl -s https://openrouter.ai/api/v1/models | tr ',' '\n' | grep -o '"id":"[^"]*"' | sort -u`.
 
-> **Maintenance.** OpenRouter retires model ids without notice. A dead Tier 1 list is not a loud
-> failure: every request quietly falls through to the paid tier and starts billing. Re-verify ids
-> against `https://openrouter.ai/api/v1/models` when touching these lists.
+Other providers list their own model ids in `AI_PROVIDERS`. Those change too — Mistral, for instance,
+serves `mistral-small-latest` / `mistral-medium-latest` / `mistral-large-latest` rather than dated ids.
 
 ## Failure handling
 
@@ -82,13 +121,21 @@ Two rules follow from this and both are covered by tests in `src/__tests__/openr
 
 Raw provider error bodies are never shown to the user. OpenRouter answers a bad key with a terse
 `{"error":{"message":"Missing Authentication header"}}`, which tells a user nothing about what to
-fix; that is mapped to an actionable message naming the variable to set.
+fix; that is mapped to an actionable message naming Settings.
+
+A reply that parses to no text raises a named error (`"<Provider> returned no text for this request…"`)
+rather than falling through to `undefined` — a silent `undefined` reached the user as a blank bubble.
+
+## Structured answer formatting
+
+The system prompt instructs the model to answer with bullet points or a numbered list, and the assistant
+renders responses as plain text in a scrollable transcript.
 
 ## Cost behaviour
 
-OpenRouter's free tier is rate limited hard — roughly **20 requests/minute shared across all `:free`
-models**. In measured use all five free models returned `429` and the request escalated to a paid
-model:
+OpenRouter's free tier is rate limited hard, and limits are **shared across `:free` models** from the
+same upstream. In measured use every Google and NVIDIA free model returned `429` and the request
+escalated to a paid model:
 
 ```
 modelsTried:   gemma-4-31b → nemotron-ultra-550b → nemotron-super-vl
@@ -96,12 +143,13 @@ modelsTried:   gemma-4-31b → nemotron-ultra-550b → nemotron-super-vl
 httpStatuses:  [429, 429, 429, 429, 429, 200]
 ```
 
-So the paid fallback is **expected behaviour on a meaningful share of questions**, not a rare edge
-case. Individual queries cost a fraction of a cent at `mistral-nemo` rates, but it is not free. If
-that is unwanted, add credit to the account or drop `LOW_COST_MODELS` and surface the rate-limit
-message instead.
+So the paid fallback is **expected behaviour on a meaningful share of questions**, not a rare edge case.
+The `baidu/ernie-5.5-flash-preview:free` entry was added specifically for this: it is a different upstream,
+so it can have quota while the others are exhausted, and it keeps the request free.
 
-## Security: the key is public on a static deployment
+If paid fallback is unwanted, drop `fallbackModels` and surface the rate-limit message instead.
+
+## Security: the key is public if it is in the build
 
 **Vite inlines every `VITE_*` value into the built bundle at build time.** There is no runtime
 environment on GitHub Pages, so `VITE_OPENROUTER_API_KEY` ends up as plain text inside
@@ -110,8 +158,7 @@ it is deployed**.
 
 This was hit in practice on 2026-11-30: the key shipped in the bundle, and because `deploy.yml` also
 attached a `fintrack-dist-*.tar.gz` archive of `dist/` to every public GitHub Release, it was
-downloadable in bulk. GitHub secret scanning detected it and OpenRouter automatically revoked the
-key.
+downloadable in bulk. GitHub secret scanning detected it and OpenRouter automatically revoked the key.
 
 Two changes followed:
 
@@ -120,10 +167,6 @@ Two changes followed:
   `gh-pages` anyway.
 - A build step **fails the workflow** if `sk-or-v1-…` appears anywhere in `dist/`, so a key can never
   be published silently again.
-
-That guard means a deploy cannot succeed while the key is in the build environment. That is
-deliberate: it enforces "no key in the bundle". To have a working assistant on a public site, the key
-must not be baked in — see the options below.
 
 ### How this is handled
 
@@ -154,17 +197,13 @@ deployment, and expect it to stay private.
 3. Remove the value from the build environment so the next deploy ships clean.
 4. Note that rewriting git history does **not** un-leak it — assume the key is compromised and rotate.
 
-The deploy workflow **publishes no Release or archive at all** — `scripts/checkpoint.sh` only creates
-the `gh-pages-backup` branch and a checkpoint tag, both of which hold source, never a built bundle. So
-there is no published artifact that could contain a key. `deploy.yml` additionally fails the build if
-a key is found in `dist/`.
-
 ## Verifying it works
 
-The assistant is the only feature that depends on an external paid-ish service, so a green test run
-does not prove it works. `src/__tests__/openrouter.test.ts` mocks `fetch` and can only assert request
-shape — it cannot know which models OpenRouter currently serves.
+The assistant depends on a live external service, so a green test run does not prove it works.
+`src/__tests__/openrouter.test.ts` mocks `fetch` and can only assert request shape.
+`src/__tests__/providerConfig.test.ts` pins the URL shape, key prefix and wire family for every provider —
+which is where the real defects were — but it cannot know which models a provider currently serves.
 
 Check it against the running app: start `npm run dev`, open the assistant, ask a question, and watch
-**DevTools → Network** filtered to `openrouter`. You should see the free models attempted in order,
+**DevTools → Network** filtered to the provider host. You should see the free models attempted in order,
 and a paid model only after they are exhausted.

@@ -4,6 +4,7 @@ import {
   Download,
   Edit3,
   FileDown,
+  Mail,
   Printer,
   RotateCcw,
   Search,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLedger } from '../../contexts/LedgerContext';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   collectAvailableMonths,
   computeCategoryBreakdown,
@@ -24,6 +26,7 @@ import {
 } from '../../lib/analytics';
 import { formatCurrency } from '../../lib/currency';
 import { downloadCsv, downloadExpensesPdf, generateExpensesCsv } from '../../lib/export';
+import { sendEmailReport } from '../../lib/emailNotifier';
 import { DEFAULT_CATEGORY_COLOR, resolveCategoryColor } from '../../lib/categories';
 import { CURRENCIES, CurrencyCode, Expense, ExpenseCategory } from '../../types/expense';
 import { CategoryDonutChart } from '../charts/CategoryDonutChart';
@@ -58,6 +61,7 @@ export function ReportsView({
   onEditExpense,
   onOpenImport,
 }: ReportsViewProps) {
+  const { user } = useAuth();
   const { expenses, preferences, removeExpense, downloadBackup, pushToast, categoryOptions } =
     useLedger();
 
@@ -89,6 +93,16 @@ export function ReportsView({
   const [searchQuery, setSearchQuery] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Email composition is two-step: preview, then send. What the visitor
+  // approves is exactly what goes out, and the preview surfaces the size-limit
+  // truncation notice before it is sent rather than after.
+  const [emailPreview, setEmailPreview] = useState<{
+    subject: string;
+    body: string;
+    omitted: number;
+  } | null>(null);
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   useEffect(() => {
     setCategory(initialCategoryFilter);
@@ -240,6 +254,125 @@ export function ReportsView({
     pushToast('success', `Downloaded PDF report (${filtered.length} entries).`);
   };
 
+  /**
+   * Compose the report email.
+   *
+   * Returns the subject and body so the same text can be previewed before it is
+   * sent — what the visitor approves is exactly what goes out.
+   *
+   * EmailJS caps the combined size of all template variables at 50KB, and a
+   * large ledger's itemised table exceeds that on its own: the previous
+   * unbounded body failed the whole send with
+   * "413: Variables size limit. The maximum allowed variables size is 50Kb."
+   *
+   * So the table IS included, but it stops at a byte budget and says so plainly
+   * rather than being silently truncated or dropped.
+   */
+  const buildEmail = () => {
+    const total = filtered.reduce((s, e) => s + e.convertedAmount, 0);
+
+    const byCategory = new Map<string, { total: number; count: number }>();
+    for (const e of filtered) {
+      const existing = byCategory.get(e.category) ?? { total: 0, count: 0 };
+      existing.total += e.convertedAmount;
+      existing.count += 1;
+      byCategory.set(e.category, existing);
+    }
+    const topCategories = [...byCategory.entries()]
+      .sort((a, b) => b[1].total - a[1].total)
+      .slice(0, 8);
+
+    const header = [
+      'FinTrack Expense Report',
+      '',
+      `Scope: ${activeScopeLabel}`,
+      `Reference Month: ${formatMonthLabel(effectiveRefMonth, true)}`,
+      `Base Currency: ${preferences.baseCurrency}`,
+      `Generated: ${new Date().toLocaleDateString()}`,
+      '',
+      `Entries: ${filtered.length}`,
+      `Total: ${formatCurrency(total, preferences.baseCurrency)}`,
+      `Average per entry: ${formatCurrency(
+        filtered.length ? total / filtered.length : 0,
+        preferences.baseCurrency,
+      )}`,
+      '',
+      'Top categories:',
+      ...topCategories.map(
+        ([name, d]) =>
+          `  - ${name}: ${formatCurrency(d.total, preferences.baseCurrency)} (${d.count})`,
+      ),
+      ...(byCategory.size > topCategories.length
+        ? [`  - …and ${byCategory.size - topCategories.length} more categories`]
+        : []),
+      '',
+      'Expense table:',
+      'Date | Title | Category | Amount | Notes',
+      '-----|-------|----------|--------|------',
+    ];
+
+    // Leave headroom: `to_email`, `subject` and the aliases share the same 50KB.
+    const BUDGET = 40 * 1024;
+    const rows: string[] = [];
+    let used = header.join('\n').length;
+    let omitted = 0;
+
+    for (const e of filtered) {
+      const row = `${e.date} | ${e.title} | ${e.category} | ${formatCurrency(
+        e.convertedAmount,
+        preferences.baseCurrency,
+      )} | ${e.notes || ''}`;
+
+      if (used + row.length + 1 > BUDGET) {
+        omitted = filtered.length - rows.length;
+        break;
+      }
+      rows.push(row);
+      used += row.length + 1;
+    }
+
+    const footer =
+      omitted > 0
+        ? [
+            '',
+            `Table truncated after ${rows.length} of ${filtered.length} entries to stay within the email size limit.`,
+            'Use "Download PDF" in FinTrack for the complete itemised report.',
+          ]
+        : [];
+
+    return {
+      subject: `FinTrack Expense Report - ${activeScopeLabel}`,
+      body: [...header, ...rows, ...footer].join('\n'),
+      omitted,
+    };
+  };
+
+  const handlePreviewEmail = () => {
+    if (filtered.length === 0) {
+      pushToast('info', 'No matching expenses to export.');
+      return;
+    }
+    if (!user || !user.email) {
+      pushToast('error', 'No email address found. Please sign in.');
+      return;
+    }
+    setEmailPreview(buildEmail());
+  };
+
+  const handleSendEmail = async () => {
+    if (!emailPreview || !user?.email) return;
+    setSendingEmail(true);
+    try {
+      await sendEmailReport(user.email, emailPreview.subject, emailPreview.body);
+      pushToast('success', `Report sent to ${user.email}.`);
+      setEmailPreview(null);
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to send email.');
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   const handlePrint = () => {
     try {
       const inIframe = typeof window !== 'undefined' && window.self !== window.top;
@@ -277,26 +410,25 @@ export function ReportsView({
 
       {/* Controls & Export Bar */}
       <div className="no-print rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-            {RANGE_OPTIONS.map((opt) => {
-              const isActive =
-                !useExactDate && !specificMonth && range === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleDateFilterChange(opt.value)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                    isActive
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+          {/*
+            A scope summary sits here rather than leaving the row blank.
+
+            The quick-range buttons that used to occupy this space duplicated
+            the "Quick Ranges" optgroup in the Date/Period dropdown below, which
+            covers the same options plus exact dates and specific months. One
+            control, so the two can never disagree — and the left edge now states
+            what the export buttons act on instead of being empty.
+          */}
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {activeScopeLabel}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              {filtered.length} {filtered.length === 1 ? 'entry' : 'entries'} ·{' '}
+              {formatCurrency(totalConverted, preferences.baseCurrency)} ·{' '}
+              {formatMonthLabel(effectiveRefMonth, true)}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -341,6 +473,14 @@ export function ReportsView({
             >
               <Printer className="w-4 h-4" />
               Print
+            </button>
+            <button
+              type="button"
+              onClick={handlePreviewEmail}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+            >
+              <Mail className="w-4 h-4" />
+              Email Report
             </button>
           </div>
         </div>
@@ -796,6 +936,142 @@ export function ReportsView({
           </>
         )}
       </div>
+
+      {/*
+        Email preview.
+
+        Everything is populated and editable before anything is sent: the
+        recipient, the subject and the body are all real inputs, not a
+        fire-and-forget button. Sending only happens on explicit confirmation.
+      */}
+      {emailPreview && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="email-preview-title"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm"
+            onClick={() => setEmailPreview(null)}
+          />
+          <div className="relative w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="min-w-0">
+                <h2
+                  id="email-preview-title"
+                  className="text-lg font-bold text-slate-900 dark:text-slate-100"
+                >
+                  Review email
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Edit anything below, then send.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmailPreview(null)}
+                aria-label="Close email preview"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto">
+              <div>
+                <label
+                  htmlFor="email-to"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  To
+                </label>
+                <input
+                  id="email-to"
+                  type="email"
+                  value={user?.email ?? ''}
+                  readOnly
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-sm text-slate-600 dark:text-slate-400"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Reports are sent to the address you signed in with.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="email-subject"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Subject
+                </label>
+                <input
+                  id="email-subject"
+                  type="text"
+                  value={emailPreview.subject}
+                  onChange={(e) =>
+                    setEmailPreview((p) => (p ? { ...p, subject: e.target.value } : p))
+                  }
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="email-body"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Message
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {emailPreview.body.length.toLocaleString()} / 40,000 chars
+                  </span>
+                </div>
+                <textarea
+                  id="email-body"
+                  rows={14}
+                  value={emailPreview.body}
+                  onChange={(e) =>
+                    setEmailPreview((p) => (p ? { ...p, body: e.target.value } : p))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              {emailPreview.omitted > 0 && (
+                <p
+                  role="alert"
+                  className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200"
+                >
+                  {emailPreview.omitted} entries are omitted from the table below to stay
+                  within EmailJS&apos;s 50KB message limit. Use{' '}
+                  <strong>Download PDF</strong> for the complete report.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={() => setEmailPreview(null)}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sendingEmail || !emailPreview.subject.trim()}
+                onClick={handleSendEmail}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                <Mail className="w-4 h-4" />
+                {sendingEmail ? 'Sending…' : 'Send email'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

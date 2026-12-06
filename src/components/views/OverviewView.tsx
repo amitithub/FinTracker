@@ -32,6 +32,7 @@ import { Expense, ExpenseCategory } from '../../types/expense';
 import { CategoryDonutChart } from '../charts/CategoryDonutChart';
 import { DailySpendLineChart } from '../charts/DailySpendLineChart';
 import { SpendingTrendChart } from '../charts/SpendingTrendChart';
+import { ThreeChart } from '../charts/ThreeChart';
 
 interface OverviewViewProps {
   activeMonthKey: string;
@@ -380,6 +381,42 @@ export function OverviewView({
         budgetLimit={preferences.monthlyBudgetLimit}
         defaultSeries="cumulative"
       />
+
+      {/*
+        3D spending trend (three.js; falls back to a 2D canvas chart).
+
+        There is deliberately no 3D category breakdown here. The SVG
+        CategoryDonutChart above already shows the same part-to-whole data, and
+        it is strictly better at that job: its slices are clickable to filter
+        Reports, it uses the app's own category colours so it agrees with every
+        legend, it needs no WebGL, and it is covered by tests. A second,
+        non-interactive 3D ring would duplicate it for decoration only.
+      */}
+      <div className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 p-6">
+        <div className="flex items-center justify-between mb-4 gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              3D Spending Trend
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Last 6 months by total spend · drag or hover to slow the rotation
+            </p>
+          </div>
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+            3D · three.js
+          </span>
+        </div>
+        <ThreeChart
+          type="spending-trend"
+          data={trendData.map((t) => ({
+            label: t.label || t.monthKey,
+            value: t.total,
+          }))}
+          paletteName="finance"
+          measureLabel={`Spend (${preferences.baseCurrency})`}
+          formatValue={(v) => formatCurrency(v, preferences.baseCurrency)}
+        />
+      </div>
 
       {/* Recent Transactions for Selected Month */}
       <div className="rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800/90 overflow-hidden">

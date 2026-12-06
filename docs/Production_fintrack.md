@@ -30,12 +30,18 @@ Complete reference for building, deploying, and extending FinTrack from scratch 
 | **Frontend** | React 19 + TypeScript | UI components & state management |
 | **Styling** | Tailwind CSS v4 | Utility-first CSS framework |
 | **Build Tool** | Vite | Fast development & optimized builds |
-| **Backend** | Firebase (Spark Free Tier) | Auth, Firestore, hosting |
-| **AI** | OpenRouter (Free Models) | Natural-language expense queries |
+| **Backend** | Firebase (Spark Free Tier) | Auth, Firestore |
+| **AI** | 7 providers, visitor's own key | Natural-language expense queries |
+| **Email** | EmailJS (visitor's own key) | Expense report delivery |
+| **3D chart** | three.js (CDN) | Optional 3D spending trend |
 | **Currency** | Frankfurter API | Live FX conversion (no key needed) |
 | **Testing** | Vitest + React Testing Library | Unit & integration tests |
 | **CI/CD** | GitHub Actions | Automated testing & deployment |
-| **Hosting** | GitHub Pages | Free static site hosting |
+| **Hosting** | GitHub Pages (or any static host) | Free static site hosting |
+
+**There is no backend of our own.** Every credential — AI provider keys and the EmailJS
+values — is supplied by the visitor and kept in their browser. That is what lets the whole app
+deploy as a static bundle that contains no secret.
 
 ### Key Features
 
@@ -134,16 +140,22 @@ firebase init
 
 **.env.example:**
 ```bash
-# Firebase Configuration
+# Firebase Configuration. These are public client identifiers — Firebase is
+# designed for them to ship in the bundle.
 VITE_FIREBASE_API_KEY=your_api_key
 VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=your_project_id
 VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 VITE_FIREBASE_APP_ID=your_app_id
+VITE_FIREBASE_FIRESTORE_DATABASE_ID=(default)
 
-# OpenRouter AI (Optional - for AI Assistant)
-VITE_OPENROUTER_API_KEY=your_openrouter_key
+# NOTE: there is deliberately no VITE_ for the AI provider key or EmailJS.
+# Vite INLINES every VITE_* value into the published bundle as plain text, so a
+# secret set this way is world-readable. That is not theoretical: it shipped a
+# real OpenRouter key, GitHub secret scanning caught it, and OpenRouter revoked
+# it. Visitors now supply their own keys in Settings, and they stay in the
+# visitor's browser. See docs/05-ai-assistant.md.
 ```
 
 **.gitignore:**
@@ -282,7 +294,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       
       - name: Install dependencies
@@ -307,7 +319,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       
       - name: Install dependencies
@@ -364,7 +376,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       
       - name: Install dependencies
@@ -476,7 +488,8 @@ git push origin main
 
 ### GitHub Secrets Setup
 
-Add these secrets in **GitHub → Settings → Secrets and variables → Actions:**
+Add these in **GitHub → Settings → Secrets and variables → Actions** (Repository secrets, not
+Environment secrets):
 
 ```
 VITE_FIREBASE_API_KEY
@@ -485,8 +498,14 @@ VITE_FIREBASE_PROJECT_ID
 VITE_FIREBASE_STORAGE_BUCKET
 VITE_FIREBASE_MESSAGING_SENDER_ID
 VITE_FIREBASE_APP_ID
-VITE_OPENROUTER_API_KEY
+VITE_FIREBASE_FIRESTORE_DATABASE_ID
 ```
+
+> **Do NOT add `VITE_OPENROUTER_API_KEY`** (or any AI/EmailJS secret) as a build secret. Vite inlines
+> every `VITE_*` value into the published bundle as plain text, so adding it publishes the key. This
+> happened for real: the key shipped in the bundle, GitHub secret scanning flagged it, and OpenRouter
+> revoked it. `deploy.yml` now fails the build if that variable is present in the build environment —
+> and again if a key is found in `dist/`. Visitors supply their own keys in Settings.
 
 ---
 
