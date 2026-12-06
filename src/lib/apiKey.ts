@@ -134,6 +134,10 @@ export const AI_PROVIDERS: AiProvider[] = [
       'meta/llama-3.1-8b-instruct',
       'nvidia/llama-3.3-nemotron-super-49b-v1',
     ],
+    fallbackModels: [
+      'meta/llama-3.1-8b-instruct',
+      'nvidia/llama-3.3-nemotron-super-49b-v1',
+    ],
   },
   {
     id: 'cohere',

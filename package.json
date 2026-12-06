@@ -14,8 +14,7 @@
     "test:watch": "vitest",
     "test:rules": "vitest run --config vitest.rules.config.ts",
     "emulators": "node scripts/emulators.mjs",
-    "deploy:rules": "firebase deploy --only firestore:rules",
-    "checkpoint": "bash scripts/checkpoint-publish.sh"
+    "deploy:rules": "firebase deploy --only firestore:rules"
   },
   "dependencies": {
     "@emailjs/browser": "^5.0.3",

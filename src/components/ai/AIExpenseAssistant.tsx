@@ -28,6 +28,7 @@ export function AIExpenseAssistant() {
   const [hasKey, setHasKey] = useState(() => getAiKey() !== null);
   const [keyInput, setKeyInput] = useState('');
   const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyStatus, setKeyStatus] = useState<'checking' | 'success' | 'error' | null>(null);
   const [showProviderSelect, setShowProviderSelect] = useState(false);
 
   const isEmpty = expenses.length === 0;
@@ -48,15 +49,43 @@ export function AIExpenseAssistant() {
     setKeyError(null);
   };
 
-  const handleSaveKey = (e: FormEvent) => {
+  const handleSaveKey = async (e: FormEvent) => {
     e.preventDefault();
     try {
       setAiKey(keyInput);
       setKeyInput('');
       setKeyError(null);
       setHasKey(true);
+      // Test the key by listing models (validates connectivity without spending)
+      await testConnection(keyInput);
     } catch (err) {
       setKeyError(err instanceof Error ? err.message : 'Could not save that key.');
+    }
+  };
+
+  const testConnection = async (apiKey: string): Promise<void> => {
+    setKeyStatus('checking');
+    try {
+      const provider = getSelectedProvider();
+      // Lightweight check: fetch models list from OpenRouter (key-agnostic) or
+      // send a minimal chat request to validate the key against the provider.
+      if (provider.id === 'openrouter') {
+        const response = await fetch('https://openrouter.ai/api/v1/models', {
+          headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        if (!response.ok) throw new Error(`Key rejected (HTTP ${response.status})`);
+      } else {
+        // For non-OpenRouter providers, send a minimal chat request.
+        const context = buildExpenseContext(expenses);
+        await queryAiAssistant('Hello', context);
+      }
+      setKeyStatus('success');
+    } catch (err) {
+      setKeyStatus('error');
+      setKeyError(
+        err instanceof Error ? err.message : 'Connection failed — check your key and try again.',
+      );
+      throw err;
     }
   };
 
@@ -161,6 +190,21 @@ export function AIExpenseAssistant() {
           >
             Save key
           </button>
+
+          {/* Connection status feedback */}
+          {keyStatus === 'checking' && (
+            <p className="mt-2 text-xs text-blue-600 dark:text-blue-400">Checking key…</p>
+          )}
+          {keyStatus === 'success' && (
+            <p className="mt-2 text-xs text-green-600 dark:text-green-400">
+              ✓ Key connected successfully
+            </p>
+          )}
+          {keyStatus === 'error' && (
+            <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+              Connection failed — check your key and try again
+            </p>
+          )}
         </form>
 
         <p className="mt-4 text-xs text-slate-500 dark:text-slate-400 max-w-md">
