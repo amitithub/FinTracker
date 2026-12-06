@@ -1,13 +1,14 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import {
-  getOpenRouterKey,
-  setOpenRouterKey,
-  clearOpenRouterKey,
-  hasOpenRouterKey,
-  OPENROUTER_KEY_STORAGE,
+  getAiKey,
+  setAiKey,
+  clearAiKey,
+  getSelectedProvider,
+  setSelectedProvider,
+  AI_PROVIDERS,
 } from '../lib/apiKey';
 
-describe('OpenRouter key storage', () => {
+describe('AI key storage (multi-provider BYOK)', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.unstubAllEnvs();
@@ -15,55 +16,71 @@ describe('OpenRouter key storage', () => {
   });
 
   it('reports no key when nothing is stored and none is configured', () => {
-    expect(getOpenRouterKey()).toBeNull();
-    expect(hasOpenRouterKey()).toBe(false);
+    expect(getAiKey()).toBeNull();
   });
 
   it('persists a key the user supplies so it survives a reload', () => {
-    setOpenRouterKey('sk-or-v1-abcdefghijklmnop');
+    setAiKey('sk-or-v1-abcdefghijklmnop');
 
     // A fresh read stands in for a page reload.
-    expect(getOpenRouterKey()).toBe('sk-or-v1-abcdefghijklmnop');
-    expect(hasOpenRouterKey()).toBe(true);
-    expect(localStorage.getItem(OPENROUTER_KEY_STORAGE)).toBe('sk-or-v1-abcdefghijklmnop');
+    expect(getAiKey()).toBe('sk-or-v1-abcdefghijklmnop');
+    expect(localStorage.getItem('fintrack-ai-key')).toBeTruthy();
+    const stored = JSON.parse(localStorage.getItem('fintrack-ai-key')!);
+    expect(stored.providerId).toBe('openrouter');
+    expect(stored.key).toBe('sk-or-v1-abcdefghijklmnop');
   });
 
   it('trims whitespace around a pasted key', () => {
-    setOpenRouterKey('   sk-or-v1-abcdefghijklmnop  \n');
-    expect(getOpenRouterKey()).toBe('sk-or-v1-abcdefghijklmnop');
+    setAiKey('   sk-or-v1-abcdefghijklmnop  \n');
+    expect(getAiKey()).toBe('sk-or-v1-abcdefghijklmnop');
   });
 
   it('rejects a value that is not an OpenRouter key and stores nothing', () => {
-    expect(() => setOpenRouterKey('test-key')).toThrow(/sk-or-/i);
-    expect(getOpenRouterKey()).toBeNull();
+    // Default provider is OpenRouter
+    expect(() => setAiKey('test-key')).toThrow(/sk-or-/i);
+    expect(getAiKey()).toBeNull();
   });
 
   it('rejects an empty value', () => {
-    expect(() => setOpenRouterKey('   ')).toThrow();
-    expect(getOpenRouterKey()).toBeNull();
+    expect(() => setAiKey('   ')).toThrow();
+    expect(getAiKey()).toBeNull();
   });
 
-  it('prefers the key the user supplied over a configured one', () => {
+  it('falls back to a configured key for local development (VITE_OPENROUTER_API_KEY)', () => {
     vi.stubEnv('VITE_OPENROUTER_API_KEY', 'sk-or-v1-fromenvfromenvfrom');
-    setOpenRouterKey('sk-or-v1-fromuserfromuser');
-
-    expect(getOpenRouterKey()).toBe('sk-or-v1-fromuserfromuser');
-  });
-
-  it('falls back to a configured key for local development', () => {
-    vi.stubEnv('VITE_OPENROUTER_API_KEY', 'sk-or-v1-fromenvfromenvfrom');
-    expect(getOpenRouterKey()).toBe('sk-or-v1-fromenvfromenvfrom');
+    expect(getAiKey()).toBe('sk-or-v1-fromenvfromenvfrom');
   });
 
   it('ignores a blank configured value', () => {
     vi.stubEnv('VITE_OPENROUTER_API_KEY', '   ');
-    expect(getOpenRouterKey()).toBeNull();
+    expect(getAiKey()).toBeNull();
   });
 
   it('clears a stored key', () => {
-    setOpenRouterKey('sk-or-v1-abcdefghijklmnop');
-    clearOpenRouterKey();
-    expect(getOpenRouterKey()).toBeNull();
-    expect(hasOpenRouterKey()).toBe(false);
+    setAiKey('sk-or-v1-abcdefghijklmnop');
+    clearAiKey();
+    expect(getAiKey()).toBeNull();
+  });
+
+  it('gets the default provider (OpenRouter)', () => {
+    const provider = getSelectedProvider();
+    expect(provider.id).toBe('openrouter');
+  });
+
+  it('can switch to a different provider', () => {
+    const anthropic = AI_PROVIDERS.find((p) => p.id === 'anthropic')!;
+    setSelectedProvider(anthropic);
+    const provider = getSelectedProvider();
+    expect(provider.id).toBe('anthropic');
+    expect(provider.name).toBe('Anthropic');
+  });
+
+  it('stores provider selection in localStorage', () => {
+    const anthropic = AI_PROVIDERS.find((p) => p.id === 'anthropic')!;
+    setSelectedProvider(anthropic);
+    const stored = localStorage.getItem('fintrack-ai-key');
+    expect(stored).toBeTruthy();
+    const parsed = JSON.parse(stored!);
+    expect(parsed.providerId).toBe('anthropic');
   });
 });

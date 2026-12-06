@@ -1,0 +1,96 @@
+D:\Projects\Fintracker\FinTracker> npx firebase-tools functions:log --only setupTelegramWebhook
+npm notice run react-example@0.0.0 npx
+npm notice run ^"firebase^" functions:log --only setupTelegramWebhook
+2026-12-05T22:29:30.426157Z ? setuptelegramwebhook:     at Function._load (node:internal/modules/cjs/loader:1309:12)
+2026-12-05T22:29:30.426159Z ? setuptelegramwebhook:     at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+2026-12-05T22:29:30.426161Z ? setuptelegramwebhook:     at Module.require (node:internal/modules/cjs/loader:1527:12)
+2026-12-05T22:29:30.426163Z ? setuptelegramwebhook:     at require (node:internal/modules/helpers:147:16)
+2026-12-05T22:29:30.426165Z ? setuptelegramwebhook:     at getUserFunction (/layers/google.nodejs.functions-framework/functions-framework/node_modules/@google-cloud/functions-framework/build/src/loader.js:98:30)
+2026-12-05T22:29:30.426429Z ? setuptelegramwebhook: Could not load the function, shutting down.
+2026-12-05T22:29:31.069886892Z W setuptelegramwebhook: Container called exit(1).
+2026-12-05T22:29:31.148480Z E setuptelegramwebhook: Default STARTUP TCP probe failed 1 time consecutively for container "worker" on port 8080. The instance was not started.
+Connection failed with status CANCELLED.
+2026-12-05T22:47:25.844847924Z N setupTelegramWebhook: {"@type":"type.googleapis.com/google.cloud.audit.AuditLog","status":{},"authenticationInfo":{"principalEmail":"namit.work88@gmail.com","principalSubject":"user:namit.work88@gmail.com","oauthInfo":{"oauthClientId":"563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com"}},"requestMetadata":{"callerIp":"106.222.228.143","callerSuppliedUserAgent":"FirebaseCLI/15.38.1,gzip(gfe),gzip(gfe)","requestAttributes":{"time":"2026-12-05T22:47:25.219740488Z","auth":{}},"destinationAttributes":{}},"serviceName":"cloudfunctions.googleapis.com","methodName":"google.cloud.functions.v2.FunctionService.UpdateFunction","authorizationInfo":[{"resource":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook","permission":"cloudfunctions.functions.update","granted":true,"resourceAttributes":{"service":"cloudfunctions.googleapis.com","name":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook","type":"cloudfunctions.googleapis.com/Function"},"permissionType":"ADMIN_WRITE"}],"resourceName":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook","request":{"@type":"type.googleapis.com/google.cloud.functions.v2.UpdateFunctionRequest","update_mask":{"paths":["name","build_config.runtime","build_config.entry_point","build_config.source.storage_source.bucket","build_config.source.storage_source.object","build_config.environment_variables","build_config.source_token","service_config.environment_variables","service_config.ingress_settings","service_config.timeout_seconds","service_config.service_account_email","service_config.available_memory","service_config.min_instance_count","service_config.max_instance_count","service_config.max_instance_request_concurrency","service_config.available_cpu","service_config.vpc_connector","service_config.vpc_connector_egress_settings","service_config.direct_vpc_network_interface","service_config.direct_vpc_egress","labels"]},"function":{"service_config":{"max_instance_request_concurrency":80,"available_memory":"256Mi","available_cpu":"1"},"build_config":{"runtime":"nodejs22","entry_point":"setupTelegramWebhook","source":{},"source_token":"Clhwcm9qZWN0cy8xMDE4MTUxODc2NTA0L2xvY2F0aW9ucy91cy1jZW50cmFsMS9idWlsZHMvZGNlYzRjMjgtMjRlYy00YTRlLTk2YjEtNDYwZjQ4OWUzOTY2EoIBdXMtY2VudHJhbDEtZG9ja2VyLnBrZy5kZXYvaW50cmVwaWQtc2lnbmFsLTM4ODIxNC9nY2YtYXJ0aWZhY3RzL2ludHJlcGlkLS1zaWduYWwtLTM4ODIxNF9fdXMtLWNlbnRyYWwxX190ZWxlZ3JhbV93ZWJob29rOnZlcnNpb25fMRiY79L00B0iT3Byb2plY3RzL2ludHJlcGlkLXNpZ25hbC0zODgyMTQvbG9jYXRpb25zL3VzLWNlbnRyYWwxL2Z1bmN0aW9ucy90ZWxlZ3JhbVdlYmhvb2sqDAj0qNLYBhCYm7WfATIIbm9kZWpzMjI6dgojZ2NyLmlvL2dhZS1ydW50aW1lcy9ub2RlanMyMjpzdGFibGUST3VzLWNlbnRyYWwxLWRvY2tlci5wa2cuZGV2L3NlcnZlcmxlc3MtcnVudGltZXMvZ29vZ2xlLTIyLWZ1bGwvcnVudGltZXMvbm9kZWpzMjJAAQ=="},"labels":{"deployment-tool":"cli-firebase","firebase-functions-hash":"dd9d3acd278bcaac1df8e455868c9dde9e0b62b5"},"name":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook"}},"response":{"@type":"type.googleapis.com/google.longrunning.Operation"},"resourceLocation":{"currentLocations":["us-central1"]}}
+2026-12-05T22:47:28.874613Z I setuptelegramwebhook: Starting new instance. Reason: DEPLOYMENT_ROLLOUT - Instance started due to traffic shifting between revisions due to deployment, traffic split adjustment, or deployment health check.
+2026-12-05T22:47:30.793577Z I setuptelegramwebhook: Default STARTUP TCP probe succeeded after 1 attempt for container "worker" on port 8080.
+2026-12-05T22:47:32.480081156Z N setupTelegramWebhook: {"@type":"type.googleapis.com/google.cloud.audit.AuditLog","status":{},"authenticationInfo":{"principalEmail":"namit.work88@gmail.com","principalSubject":"user:namit.work88@gmail.com","oauthInfo":{"oauthClientId":"563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com"}},"requestMetadata":{"requestAttributes":{},"destinationAttributes":{}},"serviceName":"cloudfunctions.googleapis.com","methodName":"google.cloud.functions.v2.FunctionService.UpdateFunction","resourceName":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook","response":{"url":"https://us-central1-intrepid-signal-388214.cloudfunctions.net/setupTelegramWebhook","createTime":"2026-12-05T20:39:06.523194572Z","satisfiesPzi":true,"name":"projects/intrepid-signal-388214/locations/us-central1/functions/setupTelegramWebhook","environment":"GEN_2","serviceConfig":{"serviceAccountEmail":"1018151876504-compute@developer.gserviceaccount.com","maxInstanceRequestConcurrency":80,"timeoutSeconds":60,"ingressSettings":"ALLOW_ALL","availableCpu":"1","revision":"setuptelegramwebhook-00005-dun","allTrafficOnLatestRevision":true,"availableMemory":"256Mi","uri":"https://setuptelegramwebhook-w2zyxo55cq-uc.a.run.app"},"updateTime":"2026-12-05T22:47:25.831189126Z","labels":{"deployment-tool":"cli-firebase","firebase-functions-hash":"dd9d3acd278bcaac1df8e455868c9dde9e0b62b5"},"state":"ACTIVE","@type":"type.googleapis.com/google.cloud.functions.v2.Function","buildConfig":{"serviceAccount":"projects/intrepid-signal-388214/serviceAccounts/1018151876504-compute@developer.gserviceaccount.com","source":{},"dockerRegistry":"ARTIFACT_REGISTRY","runtime":"nodejs22","automaticUpdatePolicy":{},"dockerRepository":"projects/intrepid-signal-388214/locations/us-central1/repositories/gcf-artifacts","entryPoint":"setupTelegramWebhook"}},"resourceLocation":{"currentLocations":["us-central1"]}}
+2026-12-05T22:48:09.796240Z W setuptelegramwebhook: 
+2026-12-05T22:48:10.915273Z E setuptelegramwebhook: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+    at JSON.parse (<anonymous>)
+    at parse (/layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/types/json.js:96:19)
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/read.js:146:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)
+    at invokeCallback (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:238:16)
+    at done (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:519:28)
+    at IncomingMessage.emit (node:domain:489:12)
+    at endReadableNT (node:internal/streams/readable:1698:12)
+2026-12-05T22:48:45.563533Z W setuptelegramwebhook: 
+2026-12-05T22:48:46.590703Z E setuptelegramwebhook: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+    at JSON.parse (<anonymous>)
+    at parse (/layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/types/json.js:96:19)
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/read.js:146:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)
+    at invokeCallback (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:238:16)
+    at done (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:519:28)
+    at IncomingMessage.emit (node:domain:489:12)
+    at endReadableNT (node:internal/streams/readable:1698:12)
+2026-12-05T23:15:49.761434Z W setuptelegramwebhook: 
+2026-12-05T23:15:49.786756Z I setuptelegramwebhook: Starting new instance. Reason: AUTOSCALING - Instance started due to configured scaling factors (e.g. CPU utilization, request throughput, etc.) or no existing capacity for current traffic.
+2026-12-05T23:15:50.917790Z I setuptelegramwebhook: Default STARTUP TCP probe succeeded after 1 attempt for container "worker" on port 8080.
+2026-12-05T23:15:52.097485Z E setuptelegramwebhook: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+    at JSON.parse (<anonymous>)
+    at parse (/layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/types/json.js:96:19)
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/read.js:146:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)
+    at invokeCallback (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:238:16)
+    at done (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:519:28)
+    at IncomingMessage.emit (node:domain:489:12)
+    at endReadableNT (node:internal/streams/readable:1698:12)
+2026-12-05T23:33:26.060217Z I setuptelegramwebhook: Starting new instance. Reason: DEPLOYMENT_ROLLOUT - Instance started due to traffic shifting between revisions due to deployment, traffic split adjustment, or deployment health check.
+2026-12-05T23:33:29.891147Z I setuptelegramwebhook: Default STARTUP TCP probe succeeded after 1 attempt for container "worker" on port 8080.
+2026-12-05T23:33:31.197016Z W setuptelegramwebhook: The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Empty Authorization header value. Read more at https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#unauthorized-client
+2026-12-05T23:33:31.303592Z W setuptelegramwebhook: The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Empty Authorization header value. Read more at https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#unauthorized-client
+2026-12-05T23:33:31.401054Z W setuptelegramwebhook: The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Empty Authorization header value. Read more at https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#unauthorized-client
+2026-12-05T23:33:31.483244Z W setuptelegramwebhook: The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Empty Authorization header value. Read more at https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#unauthorized-client
+2026-12-05T23:53:27.667499Z W setuptelegramwebhook: The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Empty Authorization header value. Read more at https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#unauthorized-client
+2026-12-06T00:01:37.780798Z W setuptelegramwebhook: 
+2026-12-06T00:01:37.827264Z I setuptelegramwebhook: Starting new instance. Reason: AUTOSCALING - Instance started due to configured scaling factors (e.g. CPU utilization, request throughput, etc.) or no existing capacity for current traffic.
+2026-12-06T00:01:41.325732Z I setuptelegramwebhook: Default STARTUP TCP probe succeeded after 1 attempt for container "worker" on port 8080.
+2026-12-06T00:01:42.450876Z E setuptelegramwebhook: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+    at JSON.parse (<anonymous>)
+    at parse (/layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/types/json.js:96:19)
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/read.js:146:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)
+    at invokeCallback (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:238:16)
+    at done (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:519:28)
+    at IncomingMessage.emit (node:domain:489:12)
+    at endReadableNT (node:internal/streams/readable:1698:12)
+2026-12-06T00:11:22.986628Z W setuptelegramwebhook: 
+2026-12-06T00:11:24.101778Z E setuptelegramwebhook: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+    at JSON.parse (<anonymous>)
+    at parse (/layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/types/json.js:96:19)
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/body-parser/lib/read.js:146:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:214:14)
+    at invokeCallback (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:238:16)
+    at done (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/layers/google.nodejs.functions-framework/functions-framework/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:519:28)
+    at IncomingMessage.emit (node:domain:489:12)
+    at endReadableNT (node:internal/streams/readable:1698:12)
+2026-12-06T00:12:47.534987Z E setuptelegramwebhook: 
+2026-12-06T00:12:47.548021Z ? setuptelegramwebhook: Error: functions.config() is no longer available in Cloud Functions for Firebase v2. Please see the latest documentation for information on how to transition to using environment variables
+    at Object.config (/workspace/node_modules/firebase-functions/lib/v1/config.js:45:15)
+    at /workspace/lib/index.js:210:32
+    at /workspace/node_modules/firebase-functions/lib/common/onInit.js:33:16
+    at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)
+    at /workspace/node_modules/firebase-functions/lib/v2/trace.js:18:37
+    at /layers/google.nodejs.functions-framework/functions-framework/node_modules/@google-cloud/functions-framework/build/src/function_wrappers.js:100:29
+    at process.processTicksAndRejections (node:internal/process/task_queues:84:11)

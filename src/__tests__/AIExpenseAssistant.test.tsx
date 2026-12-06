@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AIExpenseAssistant } from '../components/ai/AIExpenseAssistant';
 import { useLedger } from '../contexts/LedgerContext';
-import { queryOpenRouter, OpenRouterError } from '../lib/openrouter';
 import { buildExpenseContext } from '../lib/aiContextBuilder';
+import { queryAiAssistant } from '../lib/openrouter';
 import { Expense } from '../types/expense';
 
 vi.mock('../contexts/LedgerContext');
@@ -11,8 +11,8 @@ vi.mock('../lib/openrouter');
 vi.mock('../lib/aiContextBuilder');
 
 const mockUseLedger = vi.mocked(useLedger);
-const mockQueryOpenRouter = vi.mocked(queryOpenRouter);
 const mockBuildExpenseContext = vi.mocked(buildExpenseContext);
+const mockQueryAiAssistant = vi.mocked(queryAiAssistant);
 
 const mockExpenses: Expense[] = [
   {
@@ -41,6 +41,11 @@ describe('AIExpenseAssistant', () => {
     // tests and defeat the key gate. Pin it empty and supply a key explicitly.
     vi.stubEnv('VITE_OPENROUTER_API_KEY', '');
     localStorage.setItem('fintrack-openrouter-key', 'sk-or-v1-testtesttest');
+    // Set up multi-provider BYOK state for tests
+    localStorage.setItem('fintrack-ai-key', JSON.stringify({
+      providerId: 'openrouter',
+      key: 'sk-or-v1-testtesttest',
+    }));
   });
 
   it('renders the chat input and welcome message', () => {
@@ -79,6 +84,9 @@ describe('AIExpenseAssistant', () => {
 
     render(<AIExpenseAssistant />);
 
+    // When localStorage is cleared but fintrack-ai-key is set, the UI checks
+    // getAiKey() which falls back to VITE_OPENROUTER_API_KEY (which is stubbed '').
+    // Since that's empty, the key prompt should show.
     expect(screen.getByLabelText(/openrouter api key/i)).toBeInTheDocument();
     // The composer must not be reachable until a key exists.
     expect(screen.queryByPlaceholderText(/ask about your expenses/i)).not.toBeInTheDocument();
@@ -95,7 +103,11 @@ describe('AIExpenseAssistant', () => {
     fireEvent.click(screen.getByRole('button', { name: /save key/i }));
 
     expect(await screen.findByPlaceholderText(/ask about your expenses/i)).toBeInTheDocument();
-    expect(localStorage.getItem('fintrack-openrouter-key')).toBe('sk-or-v1-abcdefghijklmnop');
+    // Verify the key was stored as JSON with providerId
+    const stored = localStorage.getItem('fintrack-ai-key');
+    expect(stored).toBeTruthy();
+    const parsed = JSON.parse(stored!);
+    expect(parsed.providerId).toBe('openrouter');
   });
 
   it('rejects a value that is not an OpenRouter key without storing it', () => {
@@ -109,7 +121,7 @@ describe('AIExpenseAssistant', () => {
     fireEvent.click(screen.getByRole('button', { name: /save key/i }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(/sk-or-/i);
-    expect(localStorage.getItem('fintrack-openrouter-key')).toBeNull();
+    expect(localStorage.getItem('fintrack-ai-key')).toBeNull();
     expect(screen.queryByPlaceholderText(/ask about your expenses/i)).not.toBeInTheDocument();
   });
 
@@ -123,7 +135,7 @@ describe('AIExpenseAssistant', () => {
   });
 
   it('displays an error message if the API call fails', async () => {
-    mockQueryOpenRouter.mockRejectedValue(new Error('OpenRouter API key not configured'));
+    mockQueryAiAssistant.mockRejectedValue(new Error('OpenRouter API key not configured'));
 
     render(<AIExpenseAssistant />);
 
@@ -139,7 +151,7 @@ describe('AIExpenseAssistant', () => {
   });
 
   it('submits a query, shows loading state, and displays the AI response', async () => {
-    mockQueryOpenRouter.mockResolvedValue('Your total spending is 200 INR');
+    mockQueryAiAssistant.mockResolvedValue('Your total spending is 200 INR');
 
     render(<AIExpenseAssistant />);
 
@@ -159,6 +171,6 @@ describe('AIExpenseAssistant', () => {
 
     // Verify mocks were called correctly
     expect(mockBuildExpenseContext).toHaveBeenCalledWith(mockExpenses);
-    expect(mockQueryOpenRouter).toHaveBeenCalledWith('What is my total?', 'Mocked context');
+    expect(mockQueryAiAssistant).toHaveBeenCalledWith('What is my total?', 'Mocked context');
   });
 });

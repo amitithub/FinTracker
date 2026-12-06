@@ -55,7 +55,11 @@ export const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
   Entertainment: '#EC4899',
   Travel: '#0284C7',
   'Software & Subscriptions': '#16A34A',
-  Other: '#64748B',
+  // A real hue, not slate gray. The palette validator failed `Other` on the
+  // chroma floor ("reads gray"), which makes it indistinguishable from the
+  // chart's own axis and grid ink in legend swatches. Every category is a
+  // series, so every category needs a series colour.
+  Other: '#A16207',
 };
 
 export interface CustomCategory {

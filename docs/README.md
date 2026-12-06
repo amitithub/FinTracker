@@ -5,48 +5,68 @@ Numbered in reading order: what the app is → how to rebuild it → what you ne
 ## 0. Overview & Screenshots
 
 Setup, features, and screenshots live in the root [`README.md`](../README.md). Additional screenshots
-are in `screenshots/` — overview shell, sample demo data, and the AI assistant on desktop and mobile.
-
-Start at the root [`README.md`](../README.md) for setup, Firebase console steps, and GitHub Pages
-deployment instructions.
+are in `screenshots/`.
 
 ## 1. Architecture
 
-- **Architecture overview & component wiring** — see [`01-architecture-blueprint.md`](01-architecture-blueprint.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
+- [`01-architecture-blueprint.md`](01-architecture-blueprint.md) — how to rebuild the app from an empty
+  repository, including the master prompt and the secrets checklist.
+- [`ARCHITECTURE.md`](../ARCHITECTURE.md) — the current system design, component wiring and data flow.
 
 ## 2. Security
 
-- See [`02-security-spec.md`](02-security-spec.md) for the full security invariants and Dirty Dozen rule audit cases.
+- [`02-security-spec.md`](02-security-spec.md) — the security invariants and the Dirty Dozen rule audit
+  cases.
 
 ## 3. Implementation Plan
 
-- See [`03-implementation-plan.md`](03-implementation-plan.md) for the original phased plan and remaining work.
+- [`03-implementation-plan.md`](03-implementation-plan.md) — the original phased plan and what each
+  phase delivered.
 
 ## 4. Fix Logs
 
-- [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) — expense save/delete hangs, edit rollback, and the related CRUD fixes.
-- [`06-fix-log-2026-12-01.md`](06-fix-log-2026-12-01.md) — AI assistant: mobile layout, floating trigger, provider errors, the key leak, and the switch to visitor-supplied keys.
+- [`04-fix-log-2026-11-30.md`](04-fix-log-2026-11-30.md) — expense save/delete hangs, edit rollback, and
+  the related CRUD fixes.
+- [`06-fix-log-2026-12-01.md`](06-fix-log-2026-12-01.md) — AI assistant: mobile layout, floating
+  trigger, provider errors, the key leak, and the switch to visitor-supplied keys.
 
 ## 5. AI Assistant
 
-- See [`05-ai-assistant.md`](05-ai-assistant.md) for the model tiers, the free → paid escalation, failure handling, and cost behaviour.
+- [`05-ai-assistant.md`](05-ai-assistant.md) — the seven supported providers, wire formats, model tiers,
+  the free → paid escalation, and key handling.
+
+## 6. Visualizations
+
+- [`07-visualizations.md`](07-visualizations.md) — which chart for which job, the colour rules per chart,
+  the 3D view, and how to validate a palette.
+
+## 7. Email & Notifications
+
+- [`08-email-and-notifications.md`](08-email-and-notifications.md) — EmailJS setup, the 50KB message cap
+  and how the report body respects it, failure mapping, and the current state of Telegram.
+
+## 8. Production Guide
+
+- [`Production_fintrack.md`](Production_fintrack.md) — end-to-end build, deploy, and extension guide.
+
+---
 
 ## Documentation files
 
-Guides are numbered in reading order; screenshots live in `docs/screenshots/`.
-
 | File | Purpose |
 |---|---|
-| `README.md` | Project overview, setup, and deployment. |
+| `README.md` (root) | Project overview, setup, and deployment. |
 | `ARCHITECTURE.md` | Architecture and data flow. |
-| `docs/README.md` | Documentation index — start here. |
-| `docs/01-architecture-blueprint.md` | Architecture diagram and component wiring. |
-| `docs/02-security-spec.md` | Security invariants & Dirty Dozen rule audit cases. |
-| `docs/03-implementation-plan.md` | Original phased implementation plan. |
-| `docs/04-fix-log-2026-11-30.md` | Fix log — expense save/delete hangs and CRUD fixes. |
-| `docs/05-ai-assistant.md` | AI assistant — model tiers, escalation, cost, and key handling. |
-| `docs/06-fix-log-2026-12-01.md` | Fix log — AI assistant layout, trigger, provider errors, and the key leak. |
-| `docs/Production_fintrack.md` | End-to-end production build and deploy guide. |
+| `docs/README.md` | This index. |
+| `docs/01-architecture-blueprint.md` | Rebuild-from-scratch blueprint and secrets checklist. |
+| `docs/02-security-spec.md` | Security invariants & rule audit cases. |
+| `docs/03-implementation-plan.md` | Phased implementation plan. |
+| `docs/04-fix-log-2026-11-30.md` | Fix log — CRUD hangs and rollback. |
+| `docs/05-ai-assistant.md` | AI providers, model tiers, key handling. |
+| `docs/06-fix-log-2026-12-01.md` | Fix log — AI layout, trigger, provider errors, key leak. |
+| `docs/07-visualizations.md` | Chart selection, colour rules, the 3D view. |
+| `docs/08-email-and-notifications.md` | Email reports; Telegram status. |
+| `docs/Production_fintrack.md` | Production build and deploy guide. |
 
 ### Screenshots — `docs/screenshots/`
 
@@ -59,29 +79,39 @@ Guides are numbered in reading order; screenshots live in `docs/screenshots/`.
 | `ai-assistant-mobile.jpg` | AI assistant on a phone — composer above the nav bar. |
 | `ai-assistant-desktop.png` | AI assistant on desktop, mid-conversation. |
 
+### Firebase console screenshots
+
+`firebase_error.png`, `Firebase error2.png`, `setting-firebase_01.png` and
+`settings_google consle.png` are captures of the Cloud Run / IAM screens taken while diagnosing the
+Telegram deploy. They are reference material for
+[`08-email-and-notifications.md`](08-email-and-notifications.md#why-it-does-not-work).
+
+---
+
+## Key source files
+
+| Path | Role |
+|---|---|
+| `src/lib/firebase.ts` | SDK init, offline persistence, gated connection probe. |
+| `src/services/firestoreService.ts` | Owner-scoped Firestore queries, writes, atomic batches. |
+| `src/contexts/LedgerContext.tsx` | Ledger state, sync, persistence, category cascade. |
+| `src/contexts/AuthContext.tsx` | Email/Google auth, demo mode. |
+| `src/lib/apiKey.ts` | AI provider registry and per-visitor key storage. |
+| `src/lib/openrouter.ts` | Provider calls; request/response per wire family. |
+| `src/lib/emailNotifier.ts` | EmailJS send and failure mapping. |
+| `src/lib/export.ts` | CSV / PDF / JSON backup and restore. |
+| `src/lib/validation.ts` | Payload validation with an optional allow-list. |
+| `src/lib/categories.ts` | Single source of truth for the category list. |
+| `src/components/charts/` | `SpendingTrendChart`, `DailySpendLineChart`, `CategoryDonutChart`, `ThreeChart`. |
+| `src/components/views/` | `OverviewView`, `ReportsView`, `BudgetsView`, `RecurringView`. |
+| `src/components/modals/` | `ExpenseModal`, `ImportExpensesModal`, `SettingsModal`. |
+| `src/__tests__/` | Vitest unit, UI, security and provider-config suites. |
+
 ## Other relevant files
 
-- `.gitignore` / `.claude/` — project-specific ignores and plugin settings.
-- `firebase.json` / `.firebaserc` — Firebase project configuration (`intrepid-signal-388214`) and emulator ports.
-- `firebase.json` + `scripts/emulators.mjs` — Firestore emulator startup (`npm run emulators`).
-- `firebase.json` + `.firebaserc` — project ID `intrepid-signal-388214`; rules at `firestore.rules`.
-- `scripts/emulators.mjs` — starts the Firestore emulator (JDK 25 from Android Studio, auto-located).
-- `package.json` / `package-lock.json` / `bun.lock` — project dependencies (no Firebase CLI installed; emulator launched manually).
-- `src/lib/firebase.ts` — SDK init, `enableIndexedDbPersistence`, `testFirestoreConnection()` gated, `clean()` trimming.
-- `src/services/firestoreService.ts` — owner-scoped Firestore queries, writes & atomic batches.
-- `src/contexts/LedgerContext.tsx` — ledger state, persistence, subscription, category cascade.
-- `src/lib/localStorageData.ts` — demo persistence + owner-scoped cloud cache.
-- `src/lib/categories.ts` — single source of truth for the category list; built-ins renamed in place + customs.
-- `src/lib/validation.ts` — payload validation with optional allow-list (accepts custom/renamed categories).
-- `src/lib/export.ts` — `generateBackupJson` + `parseAndValidateBackup`.
-- `src/lib/firebase.ts` — SDK init, `enableIndexedDbPersistence`, gated `testFirestoreConnection()`, `clean()` trimming.
-- `src/components/modals/ExpenseModal.tsx` — create/edit expense, bounded-wait on cloud writes, bounded-wait on delete.
-- `src/components/modals/SettingsModal.tsx` — Manage Categories + cap/theme/backup/restore.
-- `src/components/views/OverviewView.tsx` — KPI strip, line/bar/donut charts, burn pace & activity.
-- `src/components/views/BudgetsView.tsx` — overall cap & per-category budgets.
-- `src/components/views/RecurringView.tsx` — recurring bills + add/edit.
-- `src/components/views/ReportsView.tsx` — category/date period filter, backup JSON, CSV export.
-- `src/components/charts/CategoryDonutChart.tsx` — donut chart with category names, 7-item cap, rename-aware coloring.
-- `src/lib/categories.ts` — single source of truth: built-ins (renamed in place) + customs.
-- `src/lib/localStorageData.ts` — demo persistence + owner-scoped cloud cache.
-- `src/contexts/LedgerContext.tsx` — ledger state, sync, persistence, category mutations.
+- `firebase.json` / `.firebaserc` — Firebase project config (`intrepid-signal-388214`), emulator ports.
+- `scripts/emulators.mjs` — starts the Firestore emulator (locates a JDK automatically).
+- `.github/workflows/deploy.yml` — lint, test, build, deploy to `gh-pages`.
+- `.github/workflows/rollback.yml` — restore a previous deployment.
+- `functions/` — Firebase Functions project for the Telegram work; see
+  [`08-email-and-notifications.md`](08-email-and-notifications.md).

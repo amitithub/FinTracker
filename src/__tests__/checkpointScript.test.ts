@@ -95,6 +95,17 @@ describe('scripts/checkpoint.sh', () => {
     });
   }
 
+  /*
+   * Explicit timeout on each case.
+   *
+   * The suite shells out to real `git` many times (init, commit, push, ls-remote
+   * against a local bare remote). That comfortably exceeds Vitest's 5s default
+   * when the whole suite runs in parallel on a loaded machine, which showed up
+   * as intermittent TestTimeoutErrors that passed in isolation. The work is
+   * genuine I/O, not a hang, so the budget is raised rather than the test cut.
+   */
+  const GIT_IO_TIMEOUT_MS = 30_000;
+
   it('backs up the previously live site so a bad deploy can be reverted', () => {
     runScript();
 
@@ -106,7 +117,7 @@ describe('scripts/checkpoint.sh', () => {
     // The backup must hold the *previous* site, which is what is on the remote
     // gh-pages at the time the script runs — not the new commit.
     expect(backupSha).toBe(sha('refs/heads/gh-pages'));
-  });
+  }, GIT_IO_TIMEOUT_MS);
 
   it('creates and pushes a checkpoint tag on the source commit', () => {
     const out = runScript();
@@ -114,14 +125,14 @@ describe('scripts/checkpoint.sh', () => {
     const remoteTags = git(tmp, 'ls-remote', '--tags', origin);
     expect(remoteTags).toMatch(/refs\/tags\/checkpoint-\d{8}-\d{6}-[0-9a-f]+/);
     expect(out).toMatch(/checkpoint-\d{8}-\d{6}-[0-9a-f]+/);
-  });
+  }, GIT_IO_TIMEOUT_MS);
 
   it('publishes nothing — no Release, no archive', () => {
     runScript();
 
     // The gh stub records and fails on any call.
     expect(fs.existsSync(ghMarker)).toBe(false);
-  });
+  }, GIT_IO_TIMEOUT_MS);
 
   it('still succeeds when gh-pages does not exist yet', () => {
     // Must run inside the work repo: `git push` needs a repository, unlike
@@ -133,5 +144,5 @@ describe('scripts/checkpoint.sh', () => {
     const remoteRefs = git(tmp, 'ls-remote', '--heads', origin);
     expect(remoteRefs).not.toContain('gh-pages-backup');
     expect(git(tmp, 'ls-remote', '--tags', origin)).toMatch(/checkpoint-/);
-  });
+  }, GIT_IO_TIMEOUT_MS);
 });

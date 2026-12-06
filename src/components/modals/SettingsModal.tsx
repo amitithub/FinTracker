@@ -10,7 +10,12 @@ import {
   Trash2,
   Upload,
   X,
+  Settings,
+  Shield,
+  Mail,
+  Check,
 } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 import { useLedger } from '../../contexts/LedgerContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { MAX_CATEGORY_NAME_LENGTH, ResolvedCategory } from '../../lib/categories';
@@ -21,6 +26,12 @@ import {
   MAX_AMOUNT,
   ThemePreference,
 } from '../../types/expense';
+import { AI_PROVIDERS, getSelectedProvider, setSelectedProvider, getAiKey, setAiKey, clearAiKey } from '../../lib/apiKey';
+import {
+  DEFAULT_BODY_VARIABLE,
+  saveEmailJsConfig,
+  sendEmailReport,
+} from '../../lib/emailNotifier';
 
 interface SettingsModalProps {
   open: boolean;
@@ -45,6 +56,7 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
     restoreBackup,
     pushToast,
   } = useLedger();
+  const { user } = useAuth();
   const { preference: activeThemePreference } = useTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -57,6 +69,23 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
   const [seeding, setSeeding] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
+  // AI Provider BYOK state
+  const [aiProviderId, setAiProviderId] = useState<string>(getSelectedProvider().id);
+  const [aiKeyInput, setAiKeyInput] = useState(getAiKey() ?? '');
+  const [aiKeyError, setAiKeyError] = useState<string | null>(null);
+  const [aiKeySaved, setAiKeySaved] = useState(false);
+
+  // Email (EmailJS) BYOK state
+  const [emailjsServiceId, setEmailjsServiceId] = useState(localStorage.getItem('fintrack-emailjs-service-id') || '');
+  const [emailjsTemplateId, setEmailjsTemplateId] = useState(localStorage.getItem('fintrack-emailjs-template-id') || '');
+  const [emailjsPublicKey, setEmailjsPublicKey] = useState(localStorage.getItem('fintrack-emailjs-public-key') || '');
+  const [emailjsBodyVariable, setEmailjsBodyVariable] = useState(
+    localStorage.getItem('fintrack-emailjs-body-variable') || DEFAULT_BODY_VARIABLE,
+  );
+  const [emailjsSaved, setEmailjsSaved] = useState(false);
+  const [emailjsError, setEmailjsError] = useState<string | null>(null);
+  const [testEmailState, setTestEmailState] = useState<'idle' | 'sending' | 'sent'>('idle');
+
   // Category management: a single editor is shared by "add" and "rename", so
   // only one `Category Name` input is ever mounted at a time.
   const [categoriesOpen, setCategoriesOpen] = useState(false);
@@ -66,12 +95,35 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [categoryBusy, setCategoryBusy] = useState(false);
 
+  // AI provider selector toggle
+  const [showAiProviderSelect, setShowAiProviderSelect] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setBaseCurrency(preferences.baseCurrency);
     setMonthlyBudgetLimit(String(preferences.monthlyBudgetLimit));
     setThemePreference(activeThemePreference);
+    // Re-read the stored BYOK credentials on open, so saved values are visible
+    // rather than appearing to have been discarded.
+    setAiProviderId(getSelectedProvider().id);
+    setAiKeyInput(getAiKey() ?? '');
+    setAiKeySaved(false);
+    setAiKeyError(null);
+    setEmailjsServiceId(localStorage.getItem('fintrack-emailjs-service-id') || '');
+    setEmailjsTemplateId(localStorage.getItem('fintrack-emailjs-template-id') || '');
+    setEmailjsPublicKey(localStorage.getItem('fintrack-emailjs-public-key') || '');
+    setEmailjsSaved(false);
+    setEmailjsError(null);
   }, [open, preferences, activeThemePreference]);
+
+  const handleAiProviderChange = (provider: typeof AI_PROVIDERS[number]) => {
+    setSelectedProvider(provider);
+    setAiProviderId(provider.id);
+    setAiKeyInput(getAiKey() ?? '');
+    setAiKeySaved(false);
+    setAiKeyError(null);
+    setShowAiProviderSelect(false);
+  };
 
   // Reset the category panel only when the modal opens. Keying this off
   // `preferences` too would slam the panel shut the moment a category is
@@ -301,6 +353,324 @@ export function SettingsModal({ open, onClose, onOpenImport }: SettingsModalProp
                       {opt}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* AI Provider BYOK */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    AI Assistant
+                  </span>
+                  <small className="text-[10px] text-slate-500 dark:text-slate-400">
+                    BYOK in browser
+                  </small>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
+                  Bring Your Own Key. Stored only in your browser. Never in the build.
+                </p>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Provider:
+                    </span>
+                    <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
+                      {getSelectedProvider().name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAiProviderSelect(true)}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    aria-label="Change AI provider"
+                  >
+                    Change provider
+                  </button>
+                  {aiKeySaved && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Key saved successfully
+                    </p>
+                  )}
+                </div>
+                {showAiProviderSelect && (
+                  <div className="mt-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 space-y-1 max-h-[200px] overflow-y-auto">
+                    {AI_PROVIDERS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setAiProviderId(p.id);
+                          handleAiProviderChange(p);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                          aiProviderId === p.id ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          {aiProviderId === p.id && <Check className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                          <span>{p.name}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {/*
+                  Same nesting constraint as the EmailJS block below: this must
+                  not be a <form>, or the HTML parser drops it and "Save Key"
+                  submits the outer preferences form instead — closing the modal
+                  without ever persisting the key.
+                */}
+                <div className="mt-2 space-y-2">
+                  <label
+                    htmlFor="ai-key"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    {getSelectedProvider().name} API key
+                  </label>
+                  <input
+                    id="ai-key"
+                    type="password"
+                    value={aiKeyInput}
+                    onChange={(e) => {
+                      setAiKeyInput(e.target.value);
+                      setAiKeySaved(false);
+                    }}
+                    onKeyDown={(e) => {
+                      // Enter must not submit the outer preferences form.
+                      if (e.key === 'Enter') e.preventDefault();
+                    }}
+                    placeholder={
+                      getSelectedProvider().id === 'openrouter'
+                        ? 'sk-or-v1-...'
+                        : getSelectedProvider().id === 'anthropic'
+                          ? 'anthropic-sk-...'
+                          : 'AIza...'
+                    }
+                    autoComplete="off"
+                    className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                  {aiKeyError && (
+                    <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                      {aiKeyError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        setAiKey(aiKeyInput);
+                        setAiKeySaved(true);
+                        setAiKeyError(null);
+                        setShowAiProviderSelect(false);
+                      } catch (err) {
+                        setAiKeyError(err instanceof Error ? err.message : 'Could not save key.');
+                      }
+                    }}
+                    className="w-full px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-50"
+                  >
+                    {aiKeySaved ? 'Key Saved' : 'Save Key'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Email Report Delivery (EmailJS - Client-Side) */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Email Reports
+                  </span>
+                  <small className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Client-side (no backend)
+                  </small>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
+                  Send expense reports via email using EmailJS. No backend required.
+                  Get credentials at https://www.emailjs.com/
+                </p>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                  {/*
+                    Deliberately NOT a <form>: it would nest inside the outer
+                    preferences <form>, and nested forms are invalid HTML — the
+                    browser drops the inner one, so "Save Keys" submitted the
+                    outer form and closed the modal without persisting anything.
+                  */}
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="emailjs-service-id"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
+                      EmailJS Service ID
+                    </label>
+                    <input
+                      id="emailjs-service-id"
+                      type="text"
+                      value={emailjsServiceId}
+                      onChange={(e) => {
+                        setEmailjsServiceId(e.target.value);
+                        setEmailjsSaved(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      placeholder="service_xxxxxxx"
+                      autoComplete="off"
+                      className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+
+                    <label
+                      htmlFor="emailjs-template-id"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 mt-2"
+                    >
+                      Template ID
+                    </label>
+                    <input
+                      id="emailjs-template-id"
+                      type="text"
+                      value={emailjsTemplateId}
+                      onChange={(e) => {
+                        setEmailjsTemplateId(e.target.value);
+                        setEmailjsSaved(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      placeholder="template_xxxxxxx"
+                      autoComplete="off"
+                      className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+
+                    <label
+                      htmlFor="emailjs-public-key"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 mt-2"
+                    >
+                      Public Key
+                    </label>
+                    <input
+                      id="emailjs-public-key"
+                      type="password"
+                      value={emailjsPublicKey}
+                      onChange={(e) => {
+                        setEmailjsPublicKey(e.target.value);
+                        setEmailjsSaved(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      placeholder="user_xxxxxxx"
+                      autoComplete="off"
+                      className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+
+                    <label
+                      htmlFor="emailjs-body-variable"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 mt-2"
+                    >
+                      Body variable
+                    </label>
+                    <input
+                      id="emailjs-body-variable"
+                      type="text"
+                      value={emailjsBodyVariable}
+                      onChange={(e) => {
+                        setEmailjsBodyVariable(e.target.value);
+                        setEmailjsSaved(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      placeholder={DEFAULT_BODY_VARIABLE}
+                      autoComplete="off"
+                      className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      The variable your EmailJS template uses for the message — for example{' '}
+                      <span className="font-mono">message</span> or{' '}
+                      <span className="font-mono">content</span>. The template must contain{' '}
+                      <span className="font-mono">{'{{' + (emailjsBodyVariable || DEFAULT_BODY_VARIABLE) + '}}'}</span>{' '}
+                      in its body, or the email arrives showing the template&apos;s own sample text
+                      instead of your report.
+                    </p>
+
+                    {emailjsError && (
+                      <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                        {emailjsError}
+                      </p>
+                    )}
+                    {emailjsSaved && (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                        ✓ Keys saved successfully
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            saveEmailJsConfig({
+                              serviceId: emailjsServiceId,
+                              templateId: emailjsTemplateId,
+                              publicKey: emailjsPublicKey,
+                              bodyVariable: emailjsBodyVariable,
+                            });
+                            setEmailjsSaved(true);
+                            setEmailjsError(null);
+                            setTestEmailState('idle');
+                          } catch (err) {
+                            setEmailjsError(
+                              err instanceof Error ? err.message : 'Could not save.',
+                            );
+                          }
+                        }}
+                        className="flex-1 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-50"
+                      >
+                        {emailjsSaved ? 'Keys Saved' : 'Save Keys'}
+                      </button>
+
+                      {/*
+                        A test send. It answers "did my template substitute
+                        anything?" in one click, instead of a round of guessing
+                        at variable names and re-reading an inbox.
+                      */}
+                      <button
+                        type="button"
+                        disabled={testEmailState === 'sending' || !user?.email}
+                        onClick={async () => {
+                          if (!user?.email) return;
+                          setTestEmailState('sending');
+                          setEmailjsError(null);
+                          try {
+                            await sendEmailReport(
+                              user.email,
+                              'FinTrack test email',
+                              'This is a test email from FinTrack.\n\nIf you can read this text, your EmailJS template is substituting the body variable correctly.',
+                            );
+                            setTestEmailState('sent');
+                            pushToast('success', `Test email sent to ${user.email}.`);
+                          } catch (err) {
+                            setTestEmailState('idle');
+                            const message =
+                              err instanceof Error ? err.message : 'Test email failed.';
+                            setEmailjsError(message);
+                            pushToast('error', message);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {testEmailState === 'sending'
+                          ? 'Sending…'
+                          : testEmailState === 'sent'
+                            ? 'Sent ✓'
+                            : 'Send test'}
+                      </button>
+                    </div>
+
+                    {!user?.email && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Sign in to send a test email.
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 

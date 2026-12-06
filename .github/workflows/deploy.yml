@@ -16,7 +16,7 @@ jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository (with full history for checkpoints)
+      - name: Checkout repository (with full history)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -53,8 +53,6 @@ jobs:
           HAS_DB_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID != '' || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID != '' }}
           HAS_OPENROUTER_KEY: ${{ secrets.VITE_OPENROUTER_API_KEY != '' || vars.VITE_OPENROUTER_API_KEY != '' }}
         run: |
-          # The AI assistant takes the visitor's own key, so this is informational
-          # only — its absence is the expected, correct state for a public build.
           echo "VITE_OPENROUTER_API_KEY present in build env: $HAS_OPENROUTER_KEY (expected: false)"
           echo "VITE_FIREBASE_API_KEY set: $HAS_API_KEY"
           echo "VITE_FIREBASE_AUTH_DOMAIN set: $HAS_AUTH_DOMAIN"
@@ -64,11 +62,8 @@ jobs:
           echo "VITE_FIREBASE_MESSAGING_SENDER_ID set: $HAS_SENDER_ID"
           echo "VITE_FIREBASE_FIRESTORE_DATABASE_ID set: $HAS_DB_ID"
           if [ "$HAS_OPENROUTER_KEY" = "true" ]; then
-            echo "::error::VITE_OPENROUTER_API_KEY is set in the build environment. Vite inlines it into the public bundle. Remove it under Settings -> Secrets and variables -> Actions. The assistant reads the visitor's own key instead."
+            echo "::error::VITE_OPENROUTER_API_KEY is set in the build environment. Vite inlines it into the public bundle. Remove it under Settings -> Secrets and variables -> Actions."
             exit 1
-          fi
-          if [ "$HAS_API_KEY" != "true" ] || [ "$HAS_AUTH_DOMAIN" != "true" ] || [ "$HAS_PROJECT_ID" != "true" ] || [ "$HAS_APP_ID" != "true" ]; then
-            echo "::warning::One or more required VITE_FIREBASE_* Repository Secrets/Variables are not set. Ensure they are added under Settings -> Secrets and variables -> Actions -> Repository secrets (not Environment secrets)."
           fi
 
       - name: Build static bundle (base './')
@@ -81,22 +76,23 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_FIRESTORE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID }}
           # VITE_OPENROUTER_API_KEY is deliberately NOT passed here.
-          # Vite inlines VITE_* values into the bundle, so supplying it would
-          # publish the key. The assistant takes the visitor's own key instead,
-          # kept in their browser. See docs/05-ai-assistant.md.
-        run: npm run build
+          run: npm run build
 
       - name: Guard against secrets leaking into the built bundle
         run: |
-          # Vite inlines every VITE_* value at build time, so a key present in the
-          # build environment lands in dist/ as plain text. Publishing dist/ to a
-          # public Release leaks it, and GitHub secret scanning then revokes the
-          # key. Fail loudly here rather than leaking silently again.
           if grep -rIlE 'sk-or-v1-[A-Za-z0-9]{10,}' dist/; then
             echo "::error::An OpenRouter API key is present in the built bundle. It must not be published."
             exit 1
           fi
           echo "No OpenRouter key found in dist/"
+
+      # --- New: preserve build artifacts for debugging ---
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrack-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 30
 
       - name: Prepare gh-pages static files (.nojekyll & 404.html)
         run: |
@@ -104,16 +100,6 @@ jobs:
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
-      # Preserves the live site into gh-pages-backup and tags this source commit,
-      # which is what rollback.yml restores from. Publishes no Release or archive
-      # — see scripts/checkpoint.sh for why.
-      - name: Snapshot gh-pages & create checkpoint tag
-        run: bash scripts/checkpoint.sh
-
-      # Publishes dist/ as a single orphan commit on gh-pages. Replaces
-      # peaceiris/actions-gh-pages, which fails opaquely ("git failed with exit
-      # code 1") in about a second without printing the underlying git error.
-      # Doing it explicitly means any rejection is visible in this log.
       - name: Deploy to gh-pages branch
         run: |
           set -euo pipefail
@@ -135,3 +121,27 @@ jobs:
 
           echo "Pushing gh-pages-deploy -> gh-pages"
           git push --force origin gh-pages-deploy:gh-pages
+
+      # --- New: Notification on success ---
+      - name: Notify deployment success
+        if: always()
+        uses: rtCamp/action-slack-notify@v2
+        env:
+          SLACK_CHANNEL: deployments
+          SLACK_COLOR: good
+          SLACK_MESSAGE: "FinTrack deployed successfully to GitHub Pages ✅"
+          SLACK_USERNAME: FinTrack CI
+          SLACK_ICON_EMOJI: ":rocket:"
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      # --- New: Notification on failure ---
+      - name: Notify deployment failure
+        if: failure()
+        uses: rtCamp/action-slack-notify@v2
+        env:
+          SLACK_CHANNEL: deployments
+          SLACK_COLOR: danger
+          SLACK_MESSAGE: "FinTrack deployment failed on GitHub Pages ❌ — check GitHub Actions logs"
+          SLACK_USERNAME: FinTrack CI
+          SLACK_ICON_EMOJI: ":rotating_light:"
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}

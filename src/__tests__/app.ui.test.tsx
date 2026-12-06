@@ -152,11 +152,15 @@ describe('FinTrack interactive flows, theme switching, CRUD operations, charts &
     expect(screen.getByRole('button', { name: /Import CSV \/ Excel/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Backup JSON/i })).toBeInTheDocument();
     expect(screen.getByText('Filtered Spending Line Chart')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Custom Dates/i })).toBeInTheDocument();
 
-    // Test Category & Date/Period filter dropdowns
+    // Test Category & Date/Period filter dropdowns.
+    //
+    // The date range is chosen from this one dropdown. Quick ranges used to be
+    // duplicated as a row of buttons above it, which could disagree with the
+    // dropdown; they are now a single control.
     const categorySelect = screen.getByLabelText(/Filter by category/i);
     const datePeriodSelect = screen.getByLabelText(/Filter by date or period/i);
+    expect(datePeriodSelect).toBeInTheDocument();
     fireEvent.change(categorySelect, { target: { value: 'Transport' } });
     fireEvent.change(datePeriodSelect, { target: { value: '3m' } });
     fireEvent.change(categorySelect, { target: { value: 'All' } });
