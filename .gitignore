@@ -6,7 +6,13 @@ coverage/
 *.log
 .env*
 !.env.example
-firebase-applet-config.json
+
+# Ignore all .env files from being committed (keep only .env.example as documentation)
+# API keys and secrets are loaded from browser localStorage only — never in build bundle
+!.env.example
+# But explicitly ignore .env and .env.local to prevent accidental commits
+/.env
+/.env.local
 .aistudio/
 .backups/
 
