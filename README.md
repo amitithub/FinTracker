@@ -10,6 +10,39 @@ GitHub Pages — or any static host.
 > **Try it without an account.** *Sample Preview Mode* loads a 6-month sample ledger in your browser —
 > no Firebase setup needed — so you can explore the charts, budgets, and reports straight away.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph Browser ["Client Browser"]
+        UI["React 19 UI\n(Tailwind CSS v4)"]
+        localStorage["localStorage\n(keys: AI keys, EmailJS config)"]
+        ThreeChart["Three.js 3D Charts"]
+        SVGChart["SVG Charts"]
+    end
+
+    subgraph Firebase ["Firebase Cloud"]
+        Auth["Firebase Auth"]
+        Firestore["Cloud Firestore\nusers/{uid}/{collection}"]
+        Functions["Cloud Functions\n(Node 22, 2nd Gen)"]
+    end
+
+    subgraph GitHub ["GitHub Actions"]
+        CI["CI/CD Pipeline\nlint → test → build → deploy"]
+        Pages["GitHub Pages\n(gh-pages branch)"]
+    end
+
+    UI -->|user input| localStorage
+    UI -->|AI queries| Functions
+    UI -->|Telegram webhook| Functions
+    UI -->|EmailJS send| Browser
+    localStorage -->|sync| Firestore
+    Functions -->|AI responses| UI
+    Functions -->|Telegram notifications| UI
+    Functions -->|Email reports| UI
+    CI -->|deploy| Pages
+```
+
 ---
 
 ## Screenshots
